@@ -237,7 +237,7 @@ export function validateClassification(raw: unknown): Classification | null {
     if (!PRIORITIES.has(c.priority as string)) return null;
     if (!SENTIMENTS.has(c.sentiment as string)) return null;
     if (!LEVELS.has(c.urgency as string) || !LEVELS.has(c.customerImpact as string) || !LEVELS.has(c.revenueRelevance as string)) return null;
-    if (typeof c.confidence !== 'number' || c.confidence < 0 || c.confidence > 1) return null;
+    if (!Number.isFinite(c.confidence) || (c.confidence as number) < 0 || (c.confidence as number) > 1) return null;
     const risk = validateRisk(c.risk);
     if (!risk) return null;
 
@@ -260,7 +260,17 @@ function validateClaims(raw: unknown): ClaimFlags | null {
     for (const key of keys) {
         if (!isBool(c[key])) return null;
     }
-    return c as unknown as ClaimFlags;
+    // Reconstruct explicitly (same style as validateRisk) rather than
+    // casting the raw object — a cast would let extraneous keys on the
+    // raw input survive into the "validated" GenerationResult.
+    return {
+        financialCommitment: c.financialCommitment as boolean,
+        refundPromise: c.refundPromise as boolean,
+        discountOffer: c.discountOffer as boolean,
+        legalCommitment: c.legalCommitment as boolean,
+        securityAction: c.securityAction as boolean,
+        contractChange: c.contractChange as boolean,
+    };
 }
 
 export function validateGenerationResult(raw: unknown): GenerationResult | null {
