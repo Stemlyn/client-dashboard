@@ -1,4 +1,4 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { prisma } from '@/lib/db';
 
 export async function POST(
     request: Request,
@@ -6,33 +6,25 @@ export async function POST(
 ) {
     try {
         const { id } = await params;
-        const supabase = createSupabaseBrowserClient();
 
-        // First, get the external message ID to use as evidence_message_id
-        const { data: event, error: fetchError } = await supabase
-            .from('email_events')
-            .select('external_message_id')
-            .eq('id', id)
-            .single();
+        const event = await prisma.emailEvent.findUnique({
+            where: { id },
+            select: { external_message_id: true },
+        });
 
-        if (fetchError || !event) {
+        if (!event) {
             return Response.json({ error: "Event not found" }, { status: 404 });
         }
 
-        // Update the event fields as requested
-        const { error: updateError } = await supabase
-            .from('email_events')
-            .update({
+        await prisma.emailEvent.update({
+            where: { id },
+            data: {
                 pending_resolution: true,
                 resolution_expected: 'reply_sent',
-                pending_since: new Date().toISOString(),
-                evidence_message_id: event.external_message_id
-            })
-            .eq('id', id);
-
-        if (updateError) {
-            return Response.json({ error: updateError.message }, { status: 400 });
-        }
+                pending_since: new Date(),
+                evidence_message_id: event.external_message_id,
+            },
+        });
 
         return Response.json({ message: "Resolution intent set successfully" }, { status: 200 });
 
