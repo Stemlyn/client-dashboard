@@ -1,26 +1,25 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
-import { getSupabaseAdmin } from '@/lib/supabase/server';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { prisma } from '@/lib/db';
 
 /**
  * POST /api/users/invite
- * 
- * Invite a new user to the platform in public mode.
- * Uses the mock tenant ID from environment variables.
+ *
+ * Creates a new user + login for the mock tenant. There's no email service
+ * configured, so instead of emailing an invite link, this generates a
+ * temporary password and returns it directly so an admin can share it.
  */
 export async function POST(request: Request) {
     try {
-        const supabase = createSupabaseBrowserClient();
         const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
 
         if (!tenantId) {
             return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });
         }
 
-        // Parse request body
         const body = await request.json();
         const { email, full_name, role, department_id } = body;
 
-        // Validation
         if (!email || !full_name) {
             return Response.json(
                 { error: 'Email and full name are required' },
@@ -35,14 +34,11 @@ export async function POST(request: Request) {
             );
         }
 
-        // Check if user already exists
-        const admin = getSupabaseAdmin();
-        const { data: existingUser } = await (admin || supabase)
-            .from('users')
-            .select('id, email')
-            .eq('email', email.toLowerCase())
-            .eq('tenant_id', tenantId)
-            .single();
+        const normalizedEmail = email.toLowerCase();
+
+        const existingUser = await prisma.user.findFirst({
+            where: { email: normalizedEmail, tenant_id: tenantId },
+        });
 
         if (existingUser) {
             return Response.json(
@@ -51,71 +47,34 @@ export async function POST(request: Request) {
             );
         }
 
-        if (!admin) {
-            console.error('Missing Supabase admin credentials');
-            return Response.json(
-                { error: 'Server configuration error' },
-                { status: 500 }
-            );
-        }
+        const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+        const passwordHash = await bcrypt.hash(temporaryPassword, 10);
 
-        // Invite user via Supabase Auth Admin API
-        const { data: authUser, error: inviteError } = await admin.auth.admin.inviteUserByEmail(
-            email.toLowerCase(),
-            {
+        const newUser = await prisma.$transaction(async (tx) => {
+            const user = await tx.user.create({
                 data: {
+                    email: normalizedEmail,
                     full_name,
                     role,
                     tenant_id: tenantId,
                     department_id: department_id || null,
                 },
-                redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth/callback`
-            }
-        );
+            });
 
-        if (inviteError) {
-            console.error('Supabase invite error:', inviteError);
-            return Response.json(
-                { error: inviteError.message || 'Failed to send invitation' },
-                { status: 400 }
-            );
-        }
+            await tx.tempAuthUser.upsert({
+                where: { email: normalizedEmail },
+                update: { password: passwordHash },
+                create: { email: normalizedEmail, password: passwordHash },
+            });
 
-        if (!authUser?.user) {
-            return Response.json(
-                { error: 'Failed to create user' },
-                { status: 500 }
-            );
-        }
-
-        // Create user record in public.users table
-        const { data: newUser, error: userError } = await (admin || supabase)
-            .from('users')
-            .insert({
-                id: authUser.user.id,
-                email: email.toLowerCase(),
-                full_name,
-                role,
-                tenant_id: tenantId,
-                department_id: department_id || null,
-            })
-            .select()
-            .single();
-
-        if (userError) {
-            console.error('Error creating user record:', userError);
-            // Rollback: Delete the auth user if we couldn't create the profile
-            await admin.auth.admin.deleteUser(authUser.user.id);
-            return Response.json(
-                { error: 'Failed to create user profile' },
-                { status: 500 }
-            );
-        }
+            return user;
+        });
 
         return Response.json(
             {
                 success: true,
-                message: 'Invitation sent successfully',
+                message: 'User created successfully',
+                temporary_password: temporaryPassword,
                 user: {
                     id: newUser.id,
                     email: newUser.email,
@@ -126,7 +85,7 @@ export async function POST(request: Request) {
             },
             { status: 201 }
         );
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Invite user error:', error);
         return Response.json(
             { error: 'Internal server error' },

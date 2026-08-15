@@ -10,7 +10,9 @@ import {
     Shield,
     UserPlus,
     Building2,
-    MoreHorizontal
+    MoreHorizontal,
+    Pencil,
+    KeyRound
 } from 'lucide-react';
 import {
     Table,
@@ -29,6 +31,8 @@ import { ConfirmationDialog } from '@/components/dialogs/confirm-dialog';
 import { RoleSelectionDialog } from '@/components/dialogs/role-selection-dialog';
 import { DepartmentSelectionDialog } from '@/components/dialogs/department-selection-dialog';
 import { InviteMemberDialog } from '@/components/dialogs/invite-member-dialog';
+import { RenameUserDialog } from '@/components/dialogs/rename-user-dialog';
+import { ResetPasswordDialog } from '@/components/dialogs/reset-password-dialog';
 import { useToast } from '@/components/ui/toast';
 
 export default function TeamView() {
@@ -50,6 +54,8 @@ export default function TeamView() {
     } | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
     const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false);
+    const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
+    const [isResetPasswordDialogOpen, setIsResetPasswordDialogOpen] = useState(false);
 
     const filteredUsers = users.filter((user: any) =>
         user.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -66,6 +72,18 @@ export default function TeamView() {
         if (currentUser?.role !== 'admin') return;
         setSelectedUser(user);
         setIsDeptDialogOpen(true);
+    };
+
+    const handleRenameClick = (user: any) => {
+        if (currentUser?.role !== 'admin') return;
+        setSelectedUser(user);
+        setIsRenameDialogOpen(true);
+    };
+
+    const handleResetPasswordClick = (user: any) => {
+        if (currentUser?.role !== 'admin') return;
+        setSelectedUser(user);
+        setIsResetPasswordDialogOpen(true);
     };
 
     const onRoleSelect = (roleId: string) => {
@@ -229,6 +247,12 @@ export default function TeamView() {
                                                     </button>
                                                 </DropdownTrigger>
                                                 <DropdownContent>
+                                                    <DropdownItem onClick={() => handleRenameClick(user)}>
+                                                        <Pencil size={14} /> Edit Name
+                                                    </DropdownItem>
+                                                    <DropdownItem onClick={() => handleResetPasswordClick(user)}>
+                                                        <KeyRound size={14} /> Reset Password
+                                                    </DropdownItem>
                                                     <DropdownItem onClick={() => handleRoleClick(user)}>
                                                         Change Role
                                                     </DropdownItem>
@@ -281,6 +305,21 @@ export default function TeamView() {
                 isOpen={isInviteDialogOpen}
                 onClose={() => setIsInviteDialogOpen(false)}
                 onSuccess={() => refetch()}
+            />
+
+            <RenameUserDialog
+                isOpen={isRenameDialogOpen}
+                onClose={() => setIsRenameDialogOpen(false)}
+                userId={selectedUser?.id ?? null}
+                currentName={selectedUser?.full_name ?? null}
+                onSuccess={() => refetch()}
+            />
+
+            <ResetPasswordDialog
+                isOpen={isResetPasswordDialogOpen}
+                onClose={() => setIsResetPasswordDialogOpen(false)}
+                userId={selectedUser?.id ?? null}
+                userName={selectedUser?.full_name ?? null}
             />
         </div>
     );

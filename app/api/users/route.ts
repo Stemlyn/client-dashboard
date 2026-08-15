@@ -1,27 +1,21 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { prisma } from '@/lib/db';
 
-export async function GET(request: Request) {
+export async function GET() {
     try {
-        const supabase = createSupabaseBrowserClient();
-        const { data, error } = await supabase
-            .from('users')
-            .select('*, departments(name)')
-            .eq('tenant_id', process.env.NEXT_PUBLIC_MOCK_TENANT_ID)
-            .order('created_at', { ascending: false });
+        const users = await prisma.user.findMany({
+            where: { tenant_id: process.env.NEXT_PUBLIC_MOCK_TENANT_ID },
+            orderBy: { created_at: 'desc' },
+            include: { department: { select: { name: true } } },
+        });
 
-        if (error) {
-            console.error('Error fetching users:', error);
-            return Response.json({ error: error.message }, { status: 500 });
-        }
-
-        // Transform to include department_name
-        const transformedData = data?.map(user => ({
+        // Transform to include department_name, matching the old Supabase shape
+        const data = users.map(({ department, ...user }) => ({
             ...user,
-            department_name: user.departments?.name || 'No Department'
+            department_name: department?.name || 'No Department',
         }));
 
-        return Response.json({ data: transformedData });
-    } catch (error: any) {
+        return Response.json({ data });
+    } catch (error) {
         console.error('Unexpected error:', error);
         return Response.json({ error: 'Internal server error' }, { status: 500 });
     }

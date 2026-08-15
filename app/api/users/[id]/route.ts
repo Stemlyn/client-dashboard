@@ -1,17 +1,16 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { prisma } from '@/lib/db';
 
 export async function PATCH(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const supabase = createSupabaseBrowserClient();
         const { id } = await params;
         const body = await request.json();
 
         // Validate fields
-        const allowedFields = ['role', 'department_id'];
-        const updates: any = {};
+        const allowedFields = ['role', 'department_id', 'full_name'] as const;
+        const updates: Partial<Record<(typeof allowedFields)[number], string>> = {};
 
         for (const field of allowedFields) {
             if (body[field] !== undefined) {
@@ -23,16 +22,10 @@ export async function PATCH(
             return Response.json({ error: "No valid fields to update" }, { status: 400 });
         }
 
-        const { data, error } = await supabase
-            .from('users')
-            .update(updates)
-            .eq('id', id)
-            .select()
-            .single();
-
-        if (error) {
-            return Response.json({ error: error.message }, { status: 400 });
-        }
+        const data = await prisma.user.update({
+            where: { id },
+            data: updates,
+        });
 
         return Response.json({ data }, { status: 200 });
     } catch (error) {

@@ -23,21 +23,34 @@ export const Dialog: React.FC<DialogProps> = ({
     const [shouldRender, setShouldRender] = useState(isOpen);
     const overlayRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
+    const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
         if (isOpen) {
+            if (closeTimeoutRef.current) {
+                clearTimeout(closeTimeoutRef.current);
+                closeTimeoutRef.current = null;
+            }
             setShouldRender(true);
             document.body.style.overflow = 'hidden';
         } else if (shouldRender) {
-            // Animate out
-            if (overlayRef.current && contentRef.current) {
-                gsapAnimations.dialogOut(overlayRef.current, contentRef.current, () => {
-                    setShouldRender(false);
-                    document.body.style.overflow = 'unset';
-                });
-            } else {
+            const finishClose = () => {
+                closeTimeoutRef.current = null;
                 setShouldRender(false);
                 document.body.style.overflow = 'unset';
+            };
+            if (overlayRef.current && contentRef.current) {
+                // A stale ref, an interrupted tween, or overlapping open/close
+                // calls can leave the exit animation's onComplete never
+                // firing — a safety-net timeout guarantees the dialog never
+                // gets stuck rendered instead of a graceful close.
+                closeTimeoutRef.current = setTimeout(finishClose, 500);
+                gsapAnimations.dialogOut(overlayRef.current, contentRef.current, () => {
+                    if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
+                    finishClose();
+                });
+            } else {
+                finishClose();
             }
         }
     }, [isOpen]);

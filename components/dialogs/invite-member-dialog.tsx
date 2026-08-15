@@ -53,15 +53,18 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
             const data = await res.json();
 
             if (!res.ok) {
-                throw new Error(data.error || 'Failed to send invite');
+                throw new Error(data.error || 'Failed to create user');
             }
 
-            showToast('Invite sent successfully', 'success');
+            showToast(
+                `User created. Temporary password: ${data.temporary_password} (share this with them directly — there's no email service configured)`,
+                'success'
+            );
             onSuccess();
             handleClose();
         } catch (error: any) {
             console.error('Invite failed:', error);
-            showToast(error.message || 'Failed to send invite', 'error');
+            showToast(error.message || 'Failed to create user', 'error');
         } finally {
             setIsSubmitting(false);
         }
@@ -188,7 +191,7 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
                         disabled={isSubmitting}
                         className="px-4 py-2 text-sm"
                     >
-                        {isSubmitting ? 'Sending Invite...' : 'Send Invite'}
+                        {isSubmitting ? 'Creating User...' : 'Create User'}
                     </GSAPButton>
                 </div>
             </form>
