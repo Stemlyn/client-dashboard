@@ -29,6 +29,13 @@
   --color-amber-500: #f59e0b;
   --color-rose-500: #f43f5e;
 
+  /* WhatsApp's own brand green — used on WhatsApp-channel surfaces (nav
+     entry, chat list, window-status chip) so the channel reads as
+     visually distinct from email's emerald accent at a glance. Message
+     bubbles have their own WhatsApp-aware colors already, in
+     message-thread.tsx. */
+  --color-whatsapp: #25d366;
+
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
 }
 
