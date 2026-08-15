@@ -1,9 +1,9 @@
-import { getSupabaseAdmin } from '@/lib/supabase/server';
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/db';
 
 /**
  * Access Audit Logging System
- * 
+ *
  * Logs all data access for compliance and security.
  * Answers the question: "Who saw this email?"
  */
@@ -20,7 +20,7 @@ export interface AuditLog {
     user_agent?: string;
     timestamp?: Date;
     tenant_id: string;
-    metadata?: Record<string, any>;
+    metadata?: Record<string, unknown>;
 }
 
 /**
@@ -34,7 +34,6 @@ export async function logAccess({
     resourceId,
     endpoint,
     request,
-    tenantId,
     metadata,
 }: {
     userId: string;
@@ -45,7 +44,7 @@ export async function logAccess({
     endpoint: string;
     request: Request;
     tenantId: string;
-    metadata?: Record<string, any>;
+    metadata?: Record<string, unknown>;
 }): Promise<void> {
     try {
         const ipAddress = request.headers.get('x-forwarded-for') ||
@@ -53,30 +52,19 @@ export async function logAccess({
             'unknown';
         const userAgent = request.headers.get('user-agent') || 'unknown';
 
-        const auditLog: AuditLog = {
-            user_id: userId,
-            user_role: userRole,
-            action,
-            resource_type: resourceType,
-            resource_id: resourceId,
-            endpoint,
-            ip_address: ipAddress,
-            user_agent: userAgent,
-            tenant_id: tenantId,
-            metadata,
-            timestamp: new Date(),
-        };
-
-        // Insert into audit_logs table using admin client to bypass RLS
-        const admin = getSupabaseAdmin();
-        const { error } = await (admin || createSupabaseBrowserClient())
-            .from('audit_logs')
-            .insert(auditLog);
-
-        if (error) {
-            console.error('Failed to log audit event:', error);
-            // Don't throw - audit logging should not break the main flow
-        }
+        await prisma.auditLog.create({
+            data: {
+                user_id: userId,
+                user_role: userRole,
+                action,
+                resource_type: resourceType,
+                resource_id: resourceId,
+                endpoint,
+                ip_address: ipAddress,
+                user_agent: userAgent,
+                metadata: metadata as Prisma.InputJsonValue | undefined,
+            },
+        });
     } catch (error) {
         console.error('Error in logAccess:', error);
         // Silently fail - audit logging is important but not critical
@@ -92,18 +80,13 @@ export async function getAuditLogs(
     limit: number = 50
 ): Promise<AuditLog[]> {
     try {
-        const admin = getSupabaseAdmin();
-        const { data, error } = await (admin || createSupabaseBrowserClient())
-            .from('audit_logs')
-            .select('*')
-            .eq('resource_type', resourceType)
-            .eq('resource_id', resourceId)
-            .order('timestamp', { ascending: false })
-            .limit(limit);
+        const data = await prisma.auditLog.findMany({
+            where: { resource_type: resourceType, resource_id: resourceId },
+            orderBy: { timestamp: 'desc' },
+            take: limit,
+        });
 
-        if (error) throw error;
-
-        return data as AuditLog[];
+        return data as unknown as AuditLog[];
     } catch (error) {
         console.error('Error fetching audit logs:', error);
         return [];
@@ -118,17 +101,13 @@ export async function getUserAuditLogs(
     limit: number = 100
 ): Promise<AuditLog[]> {
     try {
-        const admin = getSupabaseAdmin();
-        const { data, error } = await (admin || createSupabaseBrowserClient())
-            .from('audit_logs')
-            .select('*')
-            .eq('user_id', userId)
-            .order('timestamp', { ascending: false })
-            .limit(limit);
+        const data = await prisma.auditLog.findMany({
+            where: { user_id: userId },
+            orderBy: { timestamp: 'desc' },
+            take: limit,
+        });
 
-        if (error) throw error;
-
-        return data as AuditLog[];
+        return data as unknown as AuditLog[];
     } catch (error) {
         console.error('Error fetching user audit logs:', error);
         return [];

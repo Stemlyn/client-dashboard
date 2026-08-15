@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 export default function LoginForm() {
@@ -65,10 +66,9 @@ export default function LoginForm() {
                         <label className="text-sm font-medium text-zinc-400" htmlFor="password">
                             Password
                         </label>
-                        {/* TEMP AUTH WORKAROUND: Forgot password disabled */}
-                        <span className="text-xs text-zinc-600 cursor-default">
-                            Recovery unavailable
-                        </span>
+                        <Link href="/recover" className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
+                            Forgot password?
+                        </Link>
                     </div>
                     <input
                         id="password"

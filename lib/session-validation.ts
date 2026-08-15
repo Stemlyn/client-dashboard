@@ -1,10 +1,8 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
-import { getSupabaseAdmin } from '@/lib/supabase/server';
-import { Role } from '@/types/user';
+import { prisma } from '@/lib/db';
 
 /**
  * Role Change Session Management
- * 
+ *
  * Validates that a user's role hasn't changed mid-session.
  * If role changes, the session is invalidated to prevent permission drift.
  */
@@ -17,24 +15,17 @@ export async function validateRoleSnapshot(
     sessionUserId: string,
     sessionRole: string
 ): Promise<void> {
-    try {
-        const admin = getSupabaseAdmin();
-        const { data: currentUser, error } = await (admin || createSupabaseBrowserClient())
-            .from('users')
-            .select('role')
-            .eq('id', sessionUserId)
-            .single();
+    const currentUser = await prisma.user.findUnique({
+        where: { id: sessionUserId },
+        select: { role: true },
+    });
 
-        if (error) {
-            console.error('Error fetching user role:', error);
-            throw new Error('Failed to validate role');
-        }
+    if (!currentUser) {
+        throw new Error('Failed to validate role');
+    }
 
-        if (currentUser.role !== sessionRole) {
-            throw new Error('ROLE_CHANGED_LOGOUT_REQUIRED');
-        }
-    } catch (error) {
-        throw error;
+    if (currentUser.role !== sessionRole) {
+        throw new Error('ROLE_CHANGED_LOGOUT_REQUIRED');
     }
 }
 
@@ -47,12 +38,10 @@ export async function hasRoleChanged(
     sessionRole: string
 ): Promise<boolean> {
     try {
-        const admin = getSupabaseAdmin();
-        const { data: currentUser } = await (admin || createSupabaseBrowserClient())
-            .from('users')
-            .select('role')
-            .eq('id', sessionUserId)
-            .single();
+        const currentUser = await prisma.user.findUnique({
+            where: { id: sessionUserId },
+            select: { role: true },
+        });
 
         return currentUser?.role !== sessionRole;
     } catch (error) {
