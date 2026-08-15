@@ -1,12 +1,21 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { prisma } from '@/lib/db';
+import { recordActivity } from '@/lib/work-item-activity';
 
 export async function POST(request: Request) {
     try {
-        const supabase = createSupabaseBrowserClient();
         const { action, eventId, payload } = await request.json();
+        const actorUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
 
         if (!eventId) {
             return Response.json({ error: "Event ID is required" }, { status: 400 });
+        }
+
+        const event = await prisma.emailEvent.findUnique({
+            where: { id: eventId },
+            select: { tenant_id: true, assigned_user_id: true, department_id: true },
+        });
+        if (!event) {
+            return Response.json({ error: "Work item not found" }, { status: 404 });
         }
 
         if (action === 'assign') {
@@ -15,40 +24,65 @@ export async function POST(request: Request) {
                 return Response.json({ error: "User ID is required for assignment" }, { status: 400 });
             }
 
-            // Update the event
-            const { error } = await supabase
-                .from('email_events')
-                .update({
-                    assigned_user_id: userId,
-                })
-                .eq('id', eventId);
+            const [previousUser, nextUser] = await Promise.all([
+                event.assigned_user_id ? prisma.user.findUnique({ where: { id: event.assigned_user_id }, select: { full_name: true } }) : null,
+                prisma.user.findUnique({ where: { id: userId }, select: { full_name: true } }),
+            ]);
 
-            if (error) {
-                return Response.json({ error: error.message }, { status: 400 });
-            }
+            await prisma.emailEvent.update({
+                where: { id: eventId },
+                data: { assigned_user_id: userId },
+            });
+            await recordActivity({
+                tenantId: event.tenant_id,
+                emailEventId: eventId,
+                actorUserId,
+                action: 'assigned',
+                fromValue: previousUser?.full_name ?? 'Unassigned',
+                toValue: nextUser?.full_name ?? userId,
+            });
 
             return Response.json({ message: "User assigned successfully" }, { status: 200 });
         }
 
-        // Placeholder for other actions
         if (action === 'escalate_department') {
             const { departmentId } = payload;
-            const { error } = await supabase
-                .from('email_events')
-                .update({ department_id: departmentId })
-                .eq('id', eventId);
 
-            if (error) return Response.json({ error: error.message }, { status: 400 });
+            const [previousDept, nextDept] = await Promise.all([
+                event.department_id ? prisma.department.findUnique({ where: { id: event.department_id }, select: { name: true } }) : null,
+                departmentId ? prisma.department.findUnique({ where: { id: departmentId }, select: { name: true } }) : null,
+            ]);
+
+            await prisma.emailEvent.update({
+                where: { id: eventId },
+                data: { department_id: departmentId },
+            });
+            await recordActivity({
+                tenantId: event.tenant_id,
+                emailEventId: eventId,
+                actorUserId,
+                action: 'department_changed',
+                fromValue: previousDept?.name ?? 'Unassigned',
+                toValue: nextDept?.name ?? 'Unassigned',
+            });
+
             return Response.json({ message: "Department updated successfully" }, { status: 200 });
         }
 
         if (action === 'false_escalation') {
-            const { error } = await supabase
-                .from('email_events')
-                .update({ current_state: 'handled' })
-                .eq('id', eventId);
+            await prisma.emailEvent.update({
+                where: { id: eventId },
+                data: { current_state: 'handled' },
+            });
+            await recordActivity({
+                tenantId: event.tenant_id,
+                emailEventId: eventId,
+                actorUserId,
+                action: 'status_changed',
+                toValue: 'Resolved (false escalation)',
+                reason: 'Marked as a false escalation',
+            });
 
-            if (error) return Response.json({ error: error.message }, { status: 400 });
             return Response.json({ message: "Marked as false escalation" }, { status: 200 });
         }
 

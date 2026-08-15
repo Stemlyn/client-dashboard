@@ -1,17 +1,11 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { prisma } from '@/lib/db';
 
-export async function GET(request: Request) {
+export async function GET() {
     try {
-        const supabase = createSupabaseBrowserClient();
-        const { data, error } = await supabase
-            .from('departments')    
-            .select('*')
-            .eq('tenant_id', process.env.NEXT_PUBLIC_MOCK_TENANT_ID)
-            .order('name', { ascending: true });
-
-        if (error) {
-            return Response.json({ error: error.message }, { status: 400 });
-        }
+        const data = await prisma.department.findMany({
+            where: { tenant_id: process.env.NEXT_PUBLIC_MOCK_TENANT_ID },
+            orderBy: { name: 'asc' },
+        });
 
         return Response.json({ data }, { status: 200 });
     } catch (error) {

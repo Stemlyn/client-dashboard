@@ -1,17 +1,23 @@
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { prisma } from '@/lib/db';
 
-export async function GET(request: Request) {
+export async function GET() {
     try {
-        const supabase = createSupabaseBrowserClient();
-        const { data, error } = await supabase
-            .from('email_events')
-            .select('*, departments(name), users:assigned_user_id(full_name)')
-            .eq('tenant_id', process.env.NEXT_PUBLIC_MOCK_TENANT_ID)
-            .order('created_at', { ascending: false });
+        const events = await prisma.emailEvent.findMany({
+            where: { tenant_id: process.env.NEXT_PUBLIC_MOCK_TENANT_ID },
+            orderBy: { created_at: 'desc' },
+            include: {
+                department: { select: { name: true } },
+                assigned_user: { select: { full_name: true } },
+            },
+        });
 
-        if (error) {
-            return Response.json({ error: error.message }, { status: 400 });
-        }
+        // Preserve the shape the frontend expects: `departments(name)` and
+        // `users:assigned_user_id(full_name)` embeds from the old Supabase query.
+        const data = events.map(({ department, assigned_user, ...event }) => ({
+            ...event,
+            departments: department,
+            users: assigned_user,
+        }));
 
         return Response.json({ data }, { status: 200 });
     } catch (error) {
