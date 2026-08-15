@@ -46,3 +46,6 @@ next-env.d.ts
 
 # local attachment storage (dev only — swap lib/storage-local.ts for S3 in production)
 /storage/
+
+# git worktrees (superpowers:using-git-worktrees) — isolated workspaces, never committed
+/.worktrees/
