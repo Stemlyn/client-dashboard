@@ -1,0 +1,379 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Tenant {
+  id         String   @id @default(uuid())
+  name       String
+  created_at DateTime @default(now())
+  // Next human-readable ticket number to hand out (displayed as TKT-####).
+  // Incremented atomically alongside each new EmailEvent's creation so two
+  // tickets can never collide, without needing a DB-native sequence type
+  // (SQLite has none) — see lib/ticket-number.ts.
+  next_ticket_number Int @default(1001)
+
+  departments      Department[]
+  users            User[]
+  email_events     EmailEvent[]
+  email_connections EmailConnection[]
+  whatsapp_connections WhatsAppConnection[]
+  notifications    Notification[]
+  work_item_activities WorkItemActivity[]
+
+  @@map("tenants")
+}
+
+model Department {
+  id        String @id @default(uuid())
+  tenant_id String
+  name      String
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  users        User[]
+  email_events EmailEvent[]
+
+  created_at DateTime @default(now())
+
+  @@map("departments")
+}
+
+model User {
+  id                    String   @id @default(uuid())
+  email                 String   @unique
+  full_name             String
+  role                  String
+  tenant_id             String
+  department_id         String?
+  signature_html        String?
+  signature_auto_new    Boolean  @default(false)
+  signature_auto_reply  Boolean  @default(false)
+  recovery_email          String?
+  recovery_email_verified Boolean @default(false)
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
+
+  tenant     Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [department_id], references: [id], onDelete: SetNull)
+
+  assigned_events EmailEvent[] @relation("AssignedUser")
+  verification_codes VerificationCode[]
+  notifications Notification[]
+  signatures Signature[]
+
+  @@index([role])
+  @@index([tenant_id])
+  @@index([department_id])
+  @@map("users")
+}
+
+// A named signature an agent can choose per-message, replacing the single
+// signature_html field above (which is lazily migrated into a "Default"
+// row here on first read — see app/api/settings/signatures/route.ts).
+// signature_auto_new/signature_auto_reply on User still control whether
+// the default signature is pre-selected automatically; a message can
+// always override that with a different signature, or none.
+model Signature {
+  id         String   @id @default(uuid())
+  user_id    String
+  name       String
+  html       String
+  is_default Boolean  @default(false)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("signatures")
+}
+
+// One-time codes for anything requiring proof of control over an inbox:
+// changing your login email, verifying a recovery email, or resetting your
+// password when you can't log in. `purpose` distinguishes which; `target`
+// holds whatever the code is proving control of (the new login email, the
+// recovery email) — unused for password_reset, where the target is
+// implicitly the user's own recovery email already on file.
+model VerificationCode {
+  id         String   @id @default(uuid())
+  user_id    String
+  purpose    String   // email_change | recovery_email | password_reset
+  target     String?
+  code_hash  String
+  attempts   Int      @default(0)
+  expires_at DateTime
+  created_at DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([purpose])
+  @@map("verification_codes")
+}
+
+model EmailEvent {
+  id                   String    @id @default(uuid())
+  tenant_id            String
+  department_id        String?
+  external_message_id  String
+  external_thread_id   String
+  current_state        String    @default("queued")
+  intent               String?
+  priority             String?   @default("medium")
+  handled_by           String?   @default("ai")
+  assigned_user_id     String?
+  subject              String?
+  summary              String?
+  sentiment_score      Float?
+  metadata             Json?
+  created_at           DateTime  @default(now())
+  updated_at           DateTime  @updatedAt
+  source               String?   @default("email")
+  // Which channel this ticket came in on. `source` is already overloaded
+  // (a mailbox address, or the literal 'compose' for agent-started email
+  // threads) — this is the clean field every UI/routing branch switches on.
+  channel              String    @default("EMAIL") // EMAIL | WHATSAPP
+  content              String?
+  content_html         String?
+  from_address         String?
+  from_name            String?
+  sla_deadline         DateTime?
+  escalation_reason    String?
+  failure_reason       String?
+  pending_resolution   Boolean   @default(false)
+  resolution_expected  String?
+  pending_by           String?
+  pending_since        DateTime?
+  evidence_message_id  String?
+  // Human-readable ticket number (TKT-####) — see Tenant.next_ticket_number.
+  ticket_number        Int?
+  // Null until an agent manually assigns it — no automatic guessing. Once
+  // set, the ticket's display code becomes category-coded (STM-SUPP-xxxx
+  // instead of TKT-####) — see lib/tickets/ticket-code.ts. SALES | LEAD |
+  // SUPPORT | COMPLAINT.
+  category             String?
+  // A manual SLA override takes over from the deadline-based calculation
+  // entirely once set: the automatic RUNNING/MET/BREACHED computation is
+  // skipped in favor of whatever an agent explicitly recorded here, always
+  // with who/when/why — see lib/sla-override.ts.
+  sla_override_status  String?   // MET | BREACHED | PAUSED
+  sla_override_reason  String?
+  sla_override_by      String?
+  sla_override_at      DateTime?
+
+  tenant        Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  department    Department? @relation(fields: [department_id], references: [id], onDelete: SetNull)
+  assigned_user User?       @relation("AssignedUser", fields: [assigned_user_id], references: [id], onDelete: SetNull)
+  messages      EmailMessage[]
+  activities    WorkItemActivity[]
+  // Attachments on the *original* inbound email — that message lives as
+  // content/content_html above, not as an EmailMessage row, so it needs
+  // its own attachment relation (see EmailAttachment.email_event_id).
+  attachments   EmailAttachment[]
+
+  @@unique([tenant_id, external_message_id])
+  @@unique([tenant_id, ticket_number])
+  @@index([tenant_id])
+  @@index([department_id])
+  @@index([assigned_user_id])
+  @@index([current_state])
+  @@index([created_at])
+  @@index([channel])
+  @@map("email_events")
+}
+
+// The real, queryable "what happened to this ticket and who did it" trail —
+// every meaningful state change (creation, assignment, department/priority
+// changes, status transitions, escalation, SLA overrides) gets one row
+// here, in order, so a ticket's full history is answerable with one query
+// by ticket_number instead of reconstructing it from scattered updated_at
+// timestamps. Deliberately separate from AuditLog (which logs raw HTTP
+// access for security/compliance — "who read this" — not "what changed").
+model WorkItemActivity {
+  id             String   @id @default(uuid())
+  tenant_id      String
+  email_event_id String
+  actor_user_id  String?
+  actor_name     String   // denormalized so history reads correctly even if the actor is later removed
+  action         String   // created | assigned | department_changed | status_changed | escalated | sla_overridden | sla_override_cleared
+  from_value     String?
+  to_value       String?
+  reason         String?
+  created_at     DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  email_event EmailEvent @relation(fields: [email_event_id], references: [id], onDelete: Cascade)
+
+  @@index([email_event_id])
+  @@index([tenant_id])
+  @@map("work_item_activities")
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  user_id       String
+  user_role     String
+  action        String
+  resource_type String
+  resource_id   String
+  endpoint      String
+  ip_address    String?
+  user_agent    String?
+  metadata      Json?
+  timestamp     DateTime @default(now())
+
+  @@index([user_id])
+  @@index([resource_type, resource_id])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+model EmailConnection {
+  id            String    @id @default(uuid())
+  tenant_id     String
+  email_address String
+  display_name  String?
+  status        String    @default("PENDING") // CONNECTED | ERROR | DISCONNECTED | PENDING
+  // Which system task this mailbox sends as, e.g. RECOVERY | SUPPORT | SALES |
+  // GENERAL, or a free-text custom label. Null = general-purpose only (the
+  // fallback mailbox when no connection claims the requested purpose).
+  purpose       String?
+  last_error    String?
+  last_synced_at DateTime?
+  last_synced_uid Int?
+
+  imap_host       String
+  imap_port       Int
+  imap_encryption String
+  imap_username   String
+  imap_password_encrypted String
+
+  smtp_host       String
+  smtp_port       Int
+  smtp_encryption String
+  smtp_username   String
+  smtp_password_encrypted String
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, email_address])
+  @@index([tenant_id])
+  @@map("email_connections")
+}
+
+// WhatsApp uses one Bearer token for both directions (webhook receive +
+// Graph API send), unlike email's separate IMAP/SMTP credential pair —
+// this model is intentionally leaner than EmailConnection, not a 1:1
+// field mirror. The App Secret and webhook verify token are shared across
+// every number under one Meta App, so those live in env vars, not here.
+model WhatsAppConnection {
+  id           String    @id @default(uuid())
+  tenant_id    String
+  display_name String?
+  status       String    @default("PENDING") // CONNECTED | ERROR | DISCONNECTED | PENDING
+  purpose      String?   // RECOVERY | SUPPORT | SALES | GENERAL | null
+  last_error   String?
+  last_synced_at DateTime? // last successful send or webhook receipt
+
+  phone_number_id      String // Meta's numeric ID, used in graph.facebook.com/{id}/messages
+  display_phone_number String // e.g. "+1 555 010 2000"
+  waba_id               String?
+  access_token_encrypted String // AES-256-GCM via lib/crypto.ts
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, phone_number_id])
+  @@index([tenant_id])
+  @@map("whatsapp_connections")
+}
+
+model EmailMessage {
+  id             String   @id @default(uuid())
+  email_event_id String
+  direction      String   // INBOUND | OUTBOUND | INTERNAL_NOTE | DRAFT
+  to_addresses   String?
+  cc_addresses   String?
+  bcc_addresses  String?
+  subject        String?
+  body_text      String?
+  body_html      String?
+  sent_at        DateTime?
+  created_at     DateTime @default(now())
+  // WhatsApp only: Meta's wamid — set on outbound send (for status-webhook
+  // correlation) and on inbound webhook receipt (for redelivery dedup).
+  external_message_id String?
+  // WhatsApp only: SENT | DELIVERED | READ | FAILED, updated by the
+  // statuses[] webhook. Null for email (no read-receipt concept there).
+  delivery_status      String?
+
+  email_event EmailEvent        @relation(fields: [email_event_id], references: [id], onDelete: Cascade)
+  attachments  EmailAttachment[]
+
+  @@unique([email_event_id, external_message_id])
+  @@index([email_event_id])
+  @@map("email_messages")
+}
+
+// Belongs to exactly one of email_message_id (a reply/note/draft) or
+// email_event_id (the original inbound email, which has no EmailMessage
+// row of its own) — never both, never neither.
+model EmailAttachment {
+  id                String   @id @default(uuid())
+  email_message_id  String?
+  email_event_id    String?
+  filename          String
+  content_type      String
+  size              Int
+  storage_key       String
+  created_at        DateTime @default(now())
+
+  email_message EmailMessage? @relation(fields: [email_message_id], references: [id], onDelete: Cascade)
+  email_event   EmailEvent?   @relation(fields: [email_event_id], references: [id], onDelete: Cascade)
+
+  @@index([email_message_id])
+  @@index([email_event_id])
+  @@map("email_attachments")
+}
+
+model TempAuthUser {
+  id         String   @id @default(uuid())
+  email      String   @unique
+  password   String
+  created_at DateTime @default(now())
+
+  @@map("temp_auth_users")
+}
+
+// Real, triggered notifications — created server-side when something
+// notification-worthy actually happens (new inbound email, SLA breach),
+// never client-guessed. Persisted so unread state survives reloads and
+// doesn't depend on the tab staying open.
+model Notification {
+  id           String   @id @default(uuid())
+  tenant_id    String
+  user_id      String
+  type         String   // NEW_EMAIL | SLA_BREACHED
+  title        String
+  body         String?
+  work_item_id String?
+  read         Boolean  @default(false)
+  created_at   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([user_id, read])
+  @@index([created_at])
+  @@map("notifications")
+}

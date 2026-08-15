@@ -3,11 +3,26 @@ import type { NextRequest } from 'next/server';
 
 const DEMO_SESSION_COOKIE = 'demo_session';
 
+// Everything rendered inside app/(dashboard)/* requires a session. Listed
+// explicitly (rather than "everything except /login") so a new top-level
+// route added outside the dashboard group doesn't accidentally become
+// protected or unprotected by default.
+const PROTECTED_PREFIXES = [
+    '/dashboard',
+    '/escalations',
+    '/team',
+    '/email',
+    '/leads',
+    '/support',
+    '/customers',
+    '/settings',
+];
+
 export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
     // Check if the user is trying to access a protected route
-    if (pathname.startsWith('/dashboard')) {
+    if (PROTECTED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + '/'))) {
         const session = request.cookies.get(DEMO_SESSION_COOKIE);
 
         if (!session) {
