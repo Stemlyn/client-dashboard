@@ -111,9 +111,8 @@ export default function InboxPage() {
         }
     }
 
-    const items: WorkItemSummary[] = data?.data ?? [];
-
     const baseItems = useMemo(() => {
+        const items: WorkItemSummary[] = data?.data ?? [];
         return items.filter((item) => {
             // Email's own inbox — WhatsApp has its own separate inbox at
             // /whatsapp/inbox now, so a WhatsApp ticket shouldn't also show
@@ -125,7 +124,7 @@ export default function InboxPage() {
             if (item.isCompose) return false;
             return true;
         });
-    }, [items]);
+    }, [data]);
 
     const filtered = useMemo(() => {
         return baseItems.filter((item) => {

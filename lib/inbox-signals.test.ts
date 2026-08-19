@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isAtRisk, computeNextAction, deriveAiSignal } from './inbox-signals.ts';
-import type { SlaInstance, WorkItemStatus } from '../types/work-item.ts';
+import type { SlaInstance } from '../types/work-item.ts';
 
 function fakeSla(overrides: Partial<SlaInstance> = {}): SlaInstance {
     return {
