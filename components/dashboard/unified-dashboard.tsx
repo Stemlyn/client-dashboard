@@ -2,8 +2,6 @@
 
 import React, { useMemo } from 'react';
 import {
-    BarChart,
-    Bar,
     XAxis,
     YAxis,
     CartesianGrid,
@@ -15,56 +13,70 @@ import {
     Pie,
     Cell
 } from 'recharts';
-import {
-    Activity,
-    Zap,
-    ShieldAlert,
-    TrendingUp,
-    Mail,
-    Users,
-    Clock,
-    CheckCircle2,
-    AlertCircle,
-    Search,
-    Filter,
-    MoreHorizontal,
-    CheckCircle,
-    Reply,
-    BrainCircuit
-} from 'lucide-react';
-import {
-    MetricCard,
-    Table,
-    TableHeader,
-    TableBody,
-    TableRow,
-    TableHead,
-    TableCell,
-    StatusBadge,
-    EventState,
-    cn
-} from '@/components/ui/dashboard-components';
-import { GSAPButton } from '@/components/ui/gsap-button';
+import { Activity, Zap, ShieldAlert, Mail } from 'lucide-react';
+import { MetricCard } from '@/components/ui/dashboard-components';
 import { useEmails } from '@/hooks/useEmails';
 import { useEscalations } from '@/hooks/useEscalations';
+import { useDashboardMetrics } from '@/hooks/useDashboardMetrics';
+
+interface MailDataItem {
+    current_state: string;
+    handled_by: string | null;
+    created_at: string;
+}
+
+// value/type pairs for the trend badges below the four metric tiles — every
+// number here comes from /api/dashboard/metrics, computed from real
+// EmailEvent rows (see that route for how). No hardcoded placeholders.
+function formatTrend(
+    delta: number | null,
+    { unit = '%', decimals = 1, higherIsBetter = true }: { unit?: string; decimals?: number; higherIsBetter?: boolean } = {}
+): { text: string; type: 'positive' | 'negative' | 'neutral' } {
+    if (delta === null || Number.isNaN(delta)) return { text: 'No prior data', type: 'neutral' };
+    if (Math.abs(delta) < 0.05) return { text: 'Flat vs last week', type: 'neutral' };
+    const sign = delta > 0 ? '+' : '';
+    const good = higherIsBetter ? delta > 0 : delta < 0;
+    return { text: `${sign}${delta.toFixed(decimals)}${unit} vs last week`, type: good ? 'positive' : 'negative' };
+}
+
+function formatMinutes(minutes: number | null): string {
+    if (minutes === null) return '—';
+    if (minutes < 60) return `${Math.round(minutes)}m`;
+    return `${(minutes / 60).toFixed(1)}h`;
+}
+
+function formatResponseTrend(deltaMinutes: number | null): { text: string; type: 'positive' | 'negative' | 'neutral' } {
+    if (deltaMinutes === null || Number.isNaN(deltaMinutes)) return { text: 'No prior data', type: 'neutral' };
+    if (Math.abs(deltaMinutes) < 1) return { text: 'Flat vs last week', type: 'neutral' };
+    const sign = deltaMinutes > 0 ? '+' : '-';
+    return {
+        text: `${sign}${formatMinutes(Math.abs(deltaMinutes))} vs last week`,
+        type: deltaMinutes < 0 ? 'positive' : 'negative',
+    };
+}
 
 export default function UnifiedDashboard() {
     // Derived state from React Query
     const { data: emailsData, isLoading: emailsLoading } = useEmails();
-    const { data: escalationsData, isLoading: escalationsLoading } = useEscalations();
+    const { isLoading: escalationsLoading } = useEscalations();
+    const { data: metricsData, isLoading: metricsLoading } = useDashboardMetrics();
+    const metrics = metricsData?.data;
 
-    const mailData = emailsData?.data || [];
-    const escalatedMails = escalationsData?.data?.filter((item: any) => item.current_state === 'needs_attention').length || 0;
+    const mailData: MailDataItem[] = useMemo(() => emailsData?.data || [], [emailsData]);
 
     const stats = useMemo(() => {
-        const data = mailData;
-        const aiCount = data.filter((item: any) => item.handled_by === 'ai').length;
-        const total = data.length;
+        const aiCount = mailData.filter((item) => item.handled_by === 'ai').length;
+        const total = mailData.length;
         const automationRate = total > 0 ? (aiCount / total) * 100 : 0;
         return { total, aiCount, automationRate };
     }, [mailData]);
 
     const isLoading = emailsLoading || escalationsLoading;
+    const volumeTrend = formatTrend(metrics?.volumeTrendPct ?? null);
+    const automationTrend = formatTrend(metrics?.automationRateTrendPts ?? null, { unit: 'pt' });
+    const responseTrend = formatResponseTrend(metrics?.avgResponseTrendMinutes ?? null);
+    const riskTrendType: 'positive' | 'negative' | 'neutral' =
+        !metrics || metrics.riskLevel === 'None' || metrics.riskLevel === 'Low' ? 'neutral' : 'negative';
 
     // Calculate volume trends from real data (Last 7 days)
     const dynamicVolumeData = React.useMemo(() => {
@@ -88,7 +100,7 @@ export default function UnifiedDashboard() {
             return last7Days.map(({ name, Total, AI }) => ({ name, Total, AI }));
         }
 
-        const grouped = mailData.reduce((acc: any, item: any) => {
+        const grouped = mailData.reduce<Record<string, { Total: number; AI: number }>>((acc, item) => {
             const dateStr = new Date(item.created_at).toISOString().split('T')[0];
             if (!acc[dateStr]) {
                 acc[dateStr] = { Total: 0, AI: 0 };
@@ -128,29 +140,33 @@ export default function UnifiedDashboard() {
                 <MetricCard
                     title="AI Automation Rate"
                     value={`${stats.automationRate.toFixed(1)}%`}
-                    trend="+2.1%"
-                    trendType="positive"
+                    trend={metricsLoading ? 'Loading…' : automationTrend.text}
+                    trendType={metricsLoading ? 'neutral' : automationTrend.type}
                     icon={Zap}
                 />
                 <MetricCard
                     title="Total Event Volume"
                     value={stats.total.toLocaleString()}
-                    trend="+12%"
-                    trendType="positive"
+                    trend={metricsLoading ? 'Loading…' : volumeTrend.text}
+                    trendType={metricsLoading ? 'neutral' : volumeTrend.type}
                     icon={Mail}
                 />
                 <MetricCard
                     title="System-wide Risk"
-                    value="Low"
-                    trend="Stable"
-                    trendType="neutral"
+                    value={metricsLoading ? '—' : (metrics?.riskLevel ?? 'None')}
+                    trend={
+                        metricsLoading
+                            ? 'Loading…'
+                            : `${metrics?.atRiskCount ?? 0} of ${metrics?.openCount ?? 0} open tickets`
+                    }
+                    trendType={riskTrendType}
                     icon={ShieldAlert}
                 />
                 <MetricCard
                     title="Avg. Response Time"
-                    value="1.2s"
-                    trend="-0.4s"
-                    trendType="positive"
+                    value={metricsLoading ? '—' : formatMinutes(metrics?.avgResponseMinutes ?? null)}
+                    trend={metricsLoading ? 'Loading…' : responseTrend.text}
+                    trendType={metricsLoading ? 'neutral' : responseTrend.type}
                     icon={Activity}
                 />
             </div>
