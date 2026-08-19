@@ -47,11 +47,11 @@ Reads `EmailEvent.metadata.ai_classification` (a `Json?` column already in the b
 
 `aiSignal: { label: string; detail: string } | null` — `null` whenever `metadata.ai_classification` is absent (every ticket today, and any ticket created before the AI branch merges, or any ticket the triage pipeline didn't classify — e.g. a WhatsApp threaded reply, per how `runTriageForEvent` is wired). No badge, no placeholder, no "AI: N/A" — literally nothing rendered for those rows, per the explicit instruction not to imply coverage that doesn't exist.
 
-When present, derive one short label deterministically from the classification's existing fields (no new LLM call):
+When present, derive one short label deterministically from the classification's existing fields (no new LLM call), checked in this order — first match wins:
 - `risk.complaint === true` → `{ label: 'ESCALATION RISK', detail: 'Complaint detected' }`
+- `risk.securityAction \|\| risk.legalCommitment \|\| risk.financialCommitment` → `{ label: 'REQUIRES REVIEW', detail: 'Restricted-action flag set' }` — checked before the lead-intent rule below, deliberately: a restricted-action flag (security/legal/financial) is more important to surface than a sales-urgency badge, even on an otherwise high-confidence lead.
 - `intent === 'LEAD'` and `confidence >= 0.8` → `{ label: 'HIGH INTENT', detail: 'Lead — no response yet' }` (only while `status` is pre-response)
-- `risk.securityAction \|\| risk.legalCommitment \|\| risk.financialCommitment` → `{ label: 'REQUIRES REVIEW', detail: 'Restricted-action flag set' }`
-- otherwise, if `confidence >= 0.8` and no risk flags → `{ label: 'SAFE FOR TIER-1', detail: 'Matches approved knowledge pattern' }`
+- otherwise, if `confidence >= 0.8` → `{ label: 'SAFE FOR TIER-1', detail: 'Matches approved knowledge pattern' }`
 - otherwise → `null` (ambiguous classification isn't worth surfacing as a confident-sounding badge)
 
 ---
