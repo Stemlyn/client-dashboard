@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { encryptSecret, decryptSecret } from '@/lib/crypto';
 import { testImapConnection } from '@/lib/imap-test';
+import { requireOwnedConnection } from '@/lib/email-connections';
 
 const VALID_PURPOSES = new Set(['RECOVERY', 'SUPPORT', 'SALES', 'GENERAL']);
 
@@ -54,12 +55,10 @@ function normalizePurpose(raw: unknown): string | null {
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
         const { id } = await params;
-        const connection = await prisma.emailConnection.findUnique({ where: { id } });
-        if (!connection || connection.tenant_id !== tenantId) {
-            return Response.json({ error: 'Connection not found' }, { status: 404 });
-        }
+        const result = await requireOwnedConnection(id);
+        if ('error' in result) return result.error;
+        const { connection } = result;
         const safe = Object.fromEntries(
             Object.keys(EDIT_SAFE_FIELDS).map((key) => [key, connection[key as keyof typeof connection]])
         );
@@ -96,14 +95,13 @@ export async function PATCH(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
         const { id } = await params;
         const body = await request.json();
 
-        const existing = await prisma.emailConnection.findUnique({ where: { id } });
-        if (!existing || existing.tenant_id !== tenantId) {
-            return Response.json({ error: 'Connection not found' }, { status: 404 });
-        }
+        const result = await requireOwnedConnection(id);
+        if ('error' in result) return result.error;
+        const { connection: existing } = result;
+        const tenantId = existing.tenant_id;
 
         const data: Record<string, unknown> = {};
 
@@ -228,6 +226,8 @@ export async function DELETE(
 ) {
     try {
         const { id } = await params;
+        const result = await requireOwnedConnection(id);
+        if ('error' in result) return result.error;
         await prisma.emailConnection.delete({ where: { id } });
         return Response.json({ success: true });
     } catch (error) {

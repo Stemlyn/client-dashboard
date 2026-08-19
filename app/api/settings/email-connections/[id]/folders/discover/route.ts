@@ -1,6 +1,7 @@
 import { ImapFlow } from 'imapflow';
 import { prisma } from '@/lib/db';
 import { decryptSecret } from '@/lib/crypto';
+import { requireOwnedConnection } from '@/lib/email-connections';
 
 /**
  * POST /api/settings/email-connections/:id/folders/discover
@@ -14,13 +15,11 @@ import { decryptSecret } from '@/lib/crypto';
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
         const { id } = await params;
 
-        const connection = await prisma.emailConnection.findUnique({ where: { id } });
-        if (!connection || connection.tenant_id !== tenantId) {
-            return Response.json({ error: 'Connection not found' }, { status: 404 });
-        }
+        const ownership = await requireOwnedConnection(id);
+        if ('error' in ownership) return ownership.error;
+        const { connection } = ownership;
 
         const client = new ImapFlow({
             host: connection.imap_host,

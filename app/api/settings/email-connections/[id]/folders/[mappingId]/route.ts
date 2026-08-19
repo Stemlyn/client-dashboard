@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { requireOwnedConnection } from '@/lib/email-connections';
 
 /**
  * PATCH /api/settings/email-connections/:id/folders/:mappingId
@@ -9,13 +10,10 @@ import { prisma } from '@/lib/db';
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string; mappingId: string }> }) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
         const { id, mappingId } = await params;
 
-        const connection = await prisma.emailConnection.findUnique({ where: { id } });
-        if (!connection || connection.tenant_id !== tenantId) {
-            return Response.json({ error: 'Connection not found' }, { status: 404 });
-        }
+        const ownership = await requireOwnedConnection(id);
+        if ('error' in ownership) return ownership.error;
 
         const mapping = await prisma.mailboxFolderMapping.findUnique({ where: { id: mappingId } });
         if (!mapping || mapping.email_connection_id !== id) {

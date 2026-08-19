@@ -18,6 +18,15 @@ export interface PollResult {
 // incremental sync from the last UID actually seen.
 const INITIAL_BACKFILL = 10;
 
+// Guards against two overlapping polls of the same connection — the 30s
+// background poller (instrumentation.ts) and the manual "Sync Now" button
+// can both call pollConnection() for the same id with no other
+// coordination. A second concurrent IMAP session per mailbox wastes a
+// fetch and briefly holds two mailbox locks for no benefit; ingestion
+// itself stays safe either way (ingestInboundEmail dedupes), but there's
+// no reason to allow the race when it costs nothing to close.
+const connectionsCurrentlyPolling = new Set<string>();
+
 interface ConnectionForSync {
     id: string;
     tenant_id: string;
@@ -109,93 +118,106 @@ async function syncFolder(
  * real client too.
  */
 export async function pollConnection(connectionId: string): Promise<PollResult> {
-    const connection = await prisma.emailConnection.findUnique({
-        where: { id: connectionId },
-        include: { folder_mappings: true },
-    });
-    if (!connection || connection.status !== 'CONNECTED') {
-        return { connectionId, fetched: 0 };
+    if (connectionsCurrentlyPolling.has(connectionId)) {
+        return { connectionId, fetched: 0, error: 'Already syncing — skipped overlapping poll' };
     }
-
-    const client = new ImapFlow({
-        host: connection.imap_host,
-        port: connection.imap_port,
-        secure: connection.imap_encryption !== 'NONE',
-        auth: {
-            user: connection.imap_username,
-            pass: decryptSecret(connection.imap_password_encrypted),
-        },
-        logger: false,
-    });
-
-    const targets = resolveFolderSyncTargets(connection, connection.folder_mappings);
-    let totalFetched = 0;
-    let lastError: string | null = null;
+    connectionsCurrentlyPolling.add(connectionId);
 
     try {
-        await client.connect();
-
-        for (const target of targets) {
-            try {
-                const { fetched, highestUid } = await syncFolder(client, connection, target);
-                totalFetched += fetched;
-
-                if (target.cursorTarget.type === 'connection') {
-                    await prisma.emailConnection.update({
-                        where: { id: connection.id },
-                        data: { last_synced_uid: highestUid },
-                    });
-                } else {
-                    await prisma.mailboxFolderMapping.update({
-                        where: { id: target.cursorTarget.mappingId },
-                        data: { last_synced_uid: highestUid },
-                    });
-                }
-            } catch (folderError) {
-                // One folder's failure (deleted folder, permission change)
-                // doesn't abort the rest — same isolation principle as
-                // pollAllConnections not letting one connection's failure
-                // stop the others below. Prefix with the folder path so a
-                // multi-folder mailbox's error message says which folder
-                // broke, not just the last one to fail.
-                const message = folderError instanceof Error ? folderError.message : 'Unknown error';
-                lastError = `${target.folderPath}: ${message}`;
-            }
+        const connection = await prisma.emailConnection.findUnique({
+            where: { id: connectionId },
+            include: { folder_mappings: true },
+        });
+        if (!connection || connection.status !== 'CONNECTED') {
+            return { connectionId, fetched: 0 };
         }
 
-        // Mirrors the old code's ordering: the "poll succeeded" status update
-        // happens before logout, not after, so a logout failure can't erase a
-        // real success. And last_synced_at only advances when every target
-        // synced cleanly — a partial or total failure leaves it untouched,
-        // matching the old code's failure semantics (a failed poll never
-        // bumped last_synced_at).
-        if (lastError === null) {
-            await prisma.emailConnection.update({
-                where: { id: connection.id },
-                data: { last_synced_at: new Date(), last_error: null },
-            });
-        } else {
-            await prisma.emailConnection.update({
-                where: { id: connection.id },
-                data: { last_error: lastError },
-            });
-        }
+        const client = new ImapFlow({
+            host: connection.imap_host,
+            port: connection.imap_port,
+            secure: connection.imap_encryption !== 'NONE',
+            auth: {
+                user: connection.imap_username,
+                pass: decryptSecret(connection.imap_password_encrypted),
+            },
+            logger: false,
+        });
 
-        await client.logout();
-        return { connectionId, fetched: totalFetched, error: lastError ?? undefined };
-    } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown IMAP error';
-        // Deliberately does NOT touch `status` — a transient receive-side
-        // failure shouldn't disable sending, which gates on that same field.
-        await prisma.emailConnection
-            .update({ where: { id: connectionId }, data: { last_error: message } })
-            .catch(() => {});
+        const targets = resolveFolderSyncTargets(connection, connection.folder_mappings);
+        let totalFetched = 0;
+        // One entry per failed folder, so a mailbox with several enabled
+        // folders doesn't lose earlier failures when a later one overwrites
+        // a single shared variable — every broken folder shows up in
+        // last_error, not just the most recent.
+        const folderErrors: string[] = [];
+
         try {
-            client.close();
-        } catch {
-            // already closed/never opened — nothing to do
+            await client.connect();
+
+            for (const target of targets) {
+                try {
+                    const { fetched, highestUid } = await syncFolder(client, connection, target);
+                    totalFetched += fetched;
+
+                    if (target.cursorTarget.type === 'connection') {
+                        await prisma.emailConnection.update({
+                            where: { id: connection.id },
+                            data: { last_synced_uid: highestUid },
+                        });
+                    } else {
+                        await prisma.mailboxFolderMapping.update({
+                            where: { id: target.cursorTarget.mappingId },
+                            data: { last_synced_uid: highestUid },
+                        });
+                    }
+                } catch (folderError) {
+                    // One folder's failure (deleted folder, permission change)
+                    // doesn't abort the rest — same isolation principle as
+                    // pollAllConnections not letting one connection's failure
+                    // stop the others below.
+                    const message = folderError instanceof Error ? folderError.message : 'Unknown error';
+                    folderErrors.push(`${target.folderPath}: ${message}`);
+                }
+            }
+
+            const lastError = folderErrors.length > 0 ? folderErrors.join('; ') : null;
+
+            // Mirrors the old code's ordering: the "poll succeeded" status update
+            // happens before logout, not after, so a logout failure can't erase a
+            // real success. And last_synced_at only advances when every target
+            // synced cleanly — a partial or total failure leaves it untouched,
+            // matching the old code's failure semantics (a failed poll never
+            // bumped last_synced_at).
+            if (lastError === null) {
+                await prisma.emailConnection.update({
+                    where: { id: connection.id },
+                    data: { last_synced_at: new Date(), last_error: null },
+                });
+            } else {
+                await prisma.emailConnection.update({
+                    where: { id: connection.id },
+                    data: { last_error: lastError },
+                });
+            }
+
+            await client.logout();
+            return { connectionId, fetched: totalFetched, error: lastError ?? undefined };
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Unknown IMAP error';
+            // Deliberately does NOT touch `status` — a transient receive-side
+            // failure shouldn't disable sending, which gates on that same field.
+            await prisma.emailConnection
+                .update({ where: { id: connectionId }, data: { last_error: message } })
+                .catch(() => {});
+            try {
+                client.close();
+            } catch {
+                // already closed/never opened — nothing to do
+            }
+            return { connectionId, fetched: totalFetched, error: message };
         }
-        return { connectionId, fetched: totalFetched, error: message };
+    } finally {
+        connectionsCurrentlyPolling.delete(connectionId);
     }
 }
 

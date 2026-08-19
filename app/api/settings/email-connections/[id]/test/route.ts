@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { decryptSecret } from '@/lib/crypto';
 import { testImapConnection } from '@/lib/imap-test';
+import { requireOwnedConnection } from '@/lib/email-connections';
 
 /**
  * POST /api/settings/email-connections/:id/test
@@ -16,11 +17,9 @@ export async function POST(
 ) {
     try {
         const { id } = await params;
-        const connection = await prisma.emailConnection.findUnique({ where: { id } });
-
-        if (!connection) {
-            return Response.json({ error: 'Connection not found' }, { status: 404 });
-        }
+        const ownership = await requireOwnedConnection(id);
+        if ('error' in ownership) return ownership.error;
+        const { connection } = ownership;
 
         const result = await testImapConnection({
             host: connection.imap_host,

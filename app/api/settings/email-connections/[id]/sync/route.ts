@@ -1,4 +1,5 @@
 import { pollConnection } from '@/lib/imap-poll';
+import { requireOwnedConnection } from '@/lib/email-connections';
 
 /**
  * POST /api/settings/email-connections/:id/sync
@@ -13,6 +14,8 @@ export async function POST(
 ) {
     try {
         const { id } = await params;
+        const ownership = await requireOwnedConnection(id);
+        if ('error' in ownership) return ownership.error;
         const result = await pollConnection(id);
         return Response.json({ data: result });
     } catch (error) {
