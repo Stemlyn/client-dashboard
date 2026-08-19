@@ -276,7 +276,7 @@ export function deriveAiSignal(metadata: unknown, status: WorkItemStatus): AiSig
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/inbox-signals.test.ts`
-Expected: `# pass 18`, `# fail 0`
+Expected: `# pass 19`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -430,7 +430,7 @@ Expected: clean, no errors.
 - [ ] **Step 5: Run the full existing test suite to confirm nothing broke**
 
 Run: `node --test lib/inbox-signals.test.ts`
-Expected: `# pass 18`, `# fail 0` (this worktree has no other `.test.ts` files — it branched from `main`, not the AI-triage branch).
+Expected: `# pass 19`, `# fail 0` (this worktree has no other `.test.ts` files — it branched from `main`, not the AI-triage branch).
 
 - [ ] **Step 6: Commit**
 
@@ -913,7 +913,7 @@ git commit -m "style(inbox): consistent hover/active feedback and transition tim
 - [ ] **Step 1: Run the full test suite**
 
 Run: `node --test lib/inbox-signals.test.ts`
-Expected: `# pass 18`, `# fail 0`.
+Expected: `# pass 19`, `# fail 0`.
 
 - [ ] **Step 2: Typecheck**
 
