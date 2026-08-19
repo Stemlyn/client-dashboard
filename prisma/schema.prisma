@@ -262,10 +262,30 @@ model EmailConnection {
   updated_at DateTime @updatedAt
 
   tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  folder_mappings MailboxFolderMapping[]
 
   @@unique([tenant_id, email_address])
   @@index([tenant_id])
   @@map("email_connections")
+}
+
+model MailboxFolderMapping {
+  id                  String   @id @default(uuid())
+  email_connection_id String
+  folder_path         String   // IMAP path as returned by ImapFlow's .list(), e.g. "INBOX", "INBOX/Sales"
+  enabled             Boolean  @default(false)
+  // Per-folder sync cursor. Null until this folder has been synced at
+  // least once. See lib/imap-folder-sync.ts for why this exists instead
+  // of reusing EmailConnection.last_synced_uid.
+  last_synced_uid     Int?
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  connection EmailConnection @relation(fields: [email_connection_id], references: [id], onDelete: Cascade)
+
+  @@unique([email_connection_id, folder_path])
+  @@index([email_connection_id])
+  @@map("mailbox_folder_mappings")
 }
 
 // WhatsApp uses one Bearer token for both directions (webhook receive +
