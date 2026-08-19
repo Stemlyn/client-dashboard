@@ -63,6 +63,18 @@ When present, derive one short label deterministically from the classification's
 - **List row** (`components/email/work-item-row.tsx`): one additional line under the existing subject/ticket-code line, shown only when at least one signal is non-null for that row — a single-line strip combining whichever of {At Risk, Next Action, Escalation, AI Signal} apply, in that priority order, showing only the highest-priority one to avoid clutter (matches original proposal's "only one additional line, don't overload it").
 - **No card redesign, no three-pane detail view, no AI draft/approve flow** — those are P1/P2, out of scope here. Existing card structure, colors, and detail page are unchanged otherwise.
 
+## Visual polish (added after design-system review, same sub-project)
+
+Checked current palette (zinc-950 background / emerald-500 accent) against dark-dashboard design guidance — already a strong match for a premium enterprise-dark aesthetic; no palette or typography change. Real gaps found: weak/inconsistent hover feedback, no active/press state, uneven transition timing. Fixes, scoped to polish not redesign:
+
+- **Hover**: consistent `hover:bg-zinc-800/50` (or equivalent) across list rows, buttons, and filter items — currently inconsistent between components.
+- **Active/press feedback**: subtle `active:scale-[0.98]` or opacity shift on clickable rows/buttons — currently absent, so clicks feel unacknowledged until the next screen state.
+- **Transition timing**: standardize all hover/focus/state transitions to 150–200ms — currently a mix of durations and some untransitioned instant changes.
+- **Icon library**: stays `lucide-react` (already used throughout the app) — not switching libraries; consistency over a generic "better" recommendation.
+- **Row spacing**: verify the new signal line (above) doesn't cramp existing rows — tighten padding only if needed once the line is in place, not preemptively.
+
+No new components, no new dependencies, no motion library — plain Tailwind transition utilities, consistent with how the rest of the app already handles hover/focus states.
+
 ## Testing
 
 Pure functions (`isAtRisk`, `computeNextAction`, `deriveAiSignal`) get unit tests with `node --test`, same pattern as the AI-triage sub-project — deterministic inputs, no mocking needed since there's no I/O in any of these. `buildEscalation`'s existing single-level output just gets a new consumer (the list row), not new logic — no new tests needed there beyond confirming the row renders it.
