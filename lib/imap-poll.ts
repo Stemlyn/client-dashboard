@@ -160,11 +160,25 @@ export async function pollConnection(connectionId: string): Promise<PollResult> 
             }
         }
 
+        // Mirrors the old code's ordering: the "poll succeeded" status update
+        // happens before logout, not after, so a logout failure can't erase a
+        // real success. And last_synced_at only advances when every target
+        // synced cleanly — a partial or total failure leaves it untouched,
+        // matching the old code's failure semantics (a failed poll never
+        // bumped last_synced_at).
+        if (lastError === null) {
+            await prisma.emailConnection.update({
+                where: { id: connection.id },
+                data: { last_synced_at: new Date(), last_error: null },
+            });
+        } else {
+            await prisma.emailConnection.update({
+                where: { id: connection.id },
+                data: { last_error: lastError },
+            });
+        }
+
         await client.logout();
-        await prisma.emailConnection.update({
-            where: { id: connection.id },
-            data: { last_synced_at: new Date(), last_error: lastError },
-        });
         return { connectionId, fetched: totalFetched, error: lastError ?? undefined };
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown IMAP error';
