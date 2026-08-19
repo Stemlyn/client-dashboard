@@ -9,6 +9,10 @@
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
+    // lib/inbox-signals.test.ts runs via `node --test`, which (unlike this
+    // config's own bundler resolution) requires explicit .ts extensions on
+    // relative imports.
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     Inbox as InboxIcon, Pencil, LayoutGrid, User, UserX, CircleDot,
-    Clock, ShieldAlert, Flame, ArrowUp, Minus, ArrowDown, AlertTriangle, Search,
+    Clock, ShieldAlert, Flame, ArrowUp, Minus, ArrowDown, AlertTriangle, Search, Timer,
 } from 'lucide-react';
 import { cn } from '@/components/ui/dashboard-components';
 import { WorkItemRow } from '@/components/email/work-item-row';
@@ -13,8 +13,8 @@ import { useWorkItems } from '@/hooks/useWorkItems';
 import type { WorkItemSummary } from '@/types/work-item';
 
 type QuickFilter =
-    | 'all' | 'my_work' | 'unassigned' | 'unopened'
-    | 'sla_at_risk' | 'sla_breached' | 'escalated'
+    | 'needs_attention' | 'all' | 'my_work' | 'unassigned' | 'unopened'
+    | 'at_risk' | 'sla_at_risk' | 'sla_breached' | 'escalated'
     | 'critical' | 'high' | 'medium' | 'low';
 
 interface FilterGroup {
@@ -26,10 +26,12 @@ const FILTER_GROUPS: FilterGroup[] = [
     {
         label: 'Queue',
         items: [
+            { key: 'needs_attention', label: 'Needs Attention', icon: AlertTriangle },
             { key: 'all', label: 'All conversations', icon: LayoutGrid },
             { key: 'my_work', label: 'Assigned to me', icon: User },
             { key: 'unassigned', label: 'Unassigned', icon: UserX },
             { key: 'unopened', label: 'Not opened yet', icon: CircleDot },
+            { key: 'at_risk', label: 'At Risk', icon: Timer },
         ],
     },
     {
@@ -56,10 +58,12 @@ const CURRENT_USER_NAME = 'Development User';
 
 function matchesFilter(item: WorkItemSummary, filter: QuickFilter): boolean {
     switch (filter) {
+        case 'needs_attention': return item.needsAttention;
         case 'all': return true;
         case 'my_work': return item.assigneeName === CURRENT_USER_NAME;
         case 'unassigned': return item.assigneeName === null;
         case 'unopened': return item.status === 'UNOPENED';
+        case 'at_risk': return item.atRisk;
         case 'sla_at_risk': return item.sla.status === 'RUNNING' && item.sla.percentElapsed >= 80;
         case 'sla_breached': return item.sla.status === 'BREACHED';
         case 'escalated': return item.escalated;
@@ -77,7 +81,7 @@ function matchesFilter(item: WorkItemSummary, filter: QuickFilter): boolean {
  */
 export default function InboxPage() {
     const router = useRouter();
-    const [activeFilter, setActiveFilter] = useState<QuickFilter>('all');
+    const [activeFilter, setActiveFilter] = useState<QuickFilter>('needs_attention');
     const [typeFilter, setTypeFilter] = useState<string>('all');
     const [composeOpen, setComposeOpen] = useState(false);
     const [ticketQuery, setTicketQuery] = useState('');
@@ -107,9 +111,8 @@ export default function InboxPage() {
         }
     }
 
-    const items: WorkItemSummary[] = data?.data ?? [];
-
-    const filtered = useMemo(() => {
+    const baseItems = useMemo(() => {
+        const items: WorkItemSummary[] = data?.data ?? [];
         return items.filter((item) => {
             // Email's own inbox — WhatsApp has its own separate inbox at
             // /whatsapp/inbox now, so a WhatsApp ticket shouldn't also show
@@ -119,18 +122,30 @@ export default function InboxPage() {
             // never belongs in the "needs my response" queue. It lives in
             // Drafts (while unsent) and Sent (once it goes out).
             if (item.isCompose) return false;
+            return true;
+        });
+    }, [data]);
+
+    const filtered = useMemo(() => {
+        return baseItems.filter((item) => {
             if (!matchesFilter(item, activeFilter)) return false;
             if (typeFilter !== 'all' && item.type !== typeFilter) return false;
             return true;
         });
-    }, [items, activeFilter, typeFilter]);
+    }, [baseItems, activeFilter, typeFilter]);
+
+    const needsAttentionCount = useMemo(() => baseItems.filter((i) => i.needsAttention).length, [baseItems]);
+    const atRiskCount = useMemo(() => baseItems.filter((i) => i.atRisk).length, [baseItems]);
+    const escalatingCount = useMemo(() => baseItems.filter((i) => i.escalated).length, [baseItems]);
 
     return (
         <div className="flex flex-col gap-4 sm:gap-6 h-full">
             <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                     <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Email</h2>
-                    <p className="text-zinc-500 text-sm sm:text-base">Customer conversations that need your response.</p>
+                    <p className="text-zinc-500 text-sm sm:text-base">
+                        {needsAttentionCount} conversation{needsAttentionCount === 1 ? '' : 's'} need{needsAttentionCount === 1 ? 's' : ''} attention.
+                    </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                     <form onSubmit={handleTicketSearch} className="relative hidden sm:block">
@@ -150,7 +165,7 @@ export default function InboxPage() {
                     </form>
                     <button
                         onClick={() => setComposeOpen(true)}
-                        className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-black font-bold text-sm transition-colors shrink-0"
+                        className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.97] text-black font-bold text-sm transition-all duration-150 shrink-0"
                     >
                         <Pencil size={15} /> <span className="hidden sm:inline">Compose</span>
                     </button>
@@ -173,7 +188,7 @@ export default function InboxPage() {
                         key={f.key}
                         onClick={() => setActiveFilter(f.key)}
                         className={cn(
-                            'flex items-center gap-1.5 text-left px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors',
+                            'flex items-center gap-1.5 text-left px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97]',
                             activeFilter === f.key
                                 ? 'bg-zinc-50 text-zinc-950 font-medium'
                                 : 'text-zinc-400 bg-zinc-900/50 border border-zinc-800/50'
@@ -183,6 +198,27 @@ export default function InboxPage() {
                         {f.label}
                     </button>
                 ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                    onClick={() => setActiveFilter('needs_attention')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-all duration-150"
+                >
+                    <span className="font-bold text-zinc-50">{needsAttentionCount}</span> Need Attention
+                </button>
+                <button
+                    onClick={() => setActiveFilter('at_risk')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-all duration-150"
+                >
+                    <span className="font-bold text-amber-500">{atRiskCount}</span> At Risk
+                </button>
+                <button
+                    onClick={() => setActiveFilter('escalated')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-all duration-150"
+                >
+                    <span className="font-bold text-rose-500">{escalatingCount}</span> Escalating
+                </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4 lg:gap-6 items-start">
@@ -198,7 +234,7 @@ export default function InboxPage() {
                                     key={f.key}
                                     onClick={() => setActiveFilter(f.key)}
                                     className={cn(
-                                        'flex items-center gap-2.5 text-left px-3 py-1.5 rounded-lg text-sm transition-colors',
+                                        'flex items-center gap-2.5 text-left px-3 py-1.5 rounded-lg text-sm transition-all duration-150 active:scale-[0.97]',
                                         activeFilter === f.key
                                             ? 'bg-zinc-50 text-zinc-950 font-medium'
                                             : 'text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/50'
