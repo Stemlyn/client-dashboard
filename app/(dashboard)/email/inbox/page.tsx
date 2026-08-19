@@ -166,7 +166,7 @@ export default function InboxPage() {
                     </form>
                     <button
                         onClick={() => setComposeOpen(true)}
-                        className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.97] text-black font-bold text-sm transition-colors duration-150 shrink-0"
+                        className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.97] text-black font-bold text-sm transition-all duration-150 shrink-0"
                     >
                         <Pencil size={15} /> <span className="hidden sm:inline">Compose</span>
                     </button>
@@ -189,7 +189,7 @@ export default function InboxPage() {
                         key={f.key}
                         onClick={() => setActiveFilter(f.key)}
                         className={cn(
-                            'flex items-center gap-1.5 text-left px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors duration-150 active:scale-[0.97]',
+                            'flex items-center gap-1.5 text-left px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97]',
                             activeFilter === f.key
                                 ? 'bg-zinc-50 text-zinc-950 font-medium'
                                 : 'text-zinc-400 bg-zinc-900/50 border border-zinc-800/50'
@@ -204,19 +204,19 @@ export default function InboxPage() {
             <div className="flex flex-wrap items-center gap-2 text-xs">
                 <button
                     onClick={() => setActiveFilter('needs_attention')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-colors duration-150"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-all duration-150"
                 >
                     <span className="font-bold text-zinc-50">{needsAttentionCount}</span> Need Attention
                 </button>
                 <button
                     onClick={() => setActiveFilter('at_risk')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-colors duration-150"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-all duration-150"
                 >
                     <span className="font-bold text-amber-500">{atRiskCount}</span> At Risk
                 </button>
                 <button
                     onClick={() => setActiveFilter('escalated')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-colors duration-150"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-all duration-150"
                 >
                     <span className="font-bold text-rose-500">{escalatingCount}</span> Escalating
                 </button>
@@ -235,7 +235,7 @@ export default function InboxPage() {
                                     key={f.key}
                                     onClick={() => setActiveFilter(f.key)}
                                     className={cn(
-                                        'flex items-center gap-2.5 text-left px-3 py-1.5 rounded-lg text-sm transition-colors duration-150 active:scale-[0.97]',
+                                        'flex items-center gap-2.5 text-left px-3 py-1.5 rounded-lg text-sm transition-all duration-150 active:scale-[0.97]',
                                         activeFilter === f.key
                                             ? 'bg-zinc-50 text-zinc-950 font-medium'
                                             : 'text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/50'

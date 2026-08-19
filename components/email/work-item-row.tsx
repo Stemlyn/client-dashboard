@@ -55,7 +55,7 @@ export function WorkItemRowContent({ item }: { item: WorkItemSummary }) {
     return (
         <div
             className={cn(
-                'flex items-center gap-4 px-4 py-3.5 rounded-xl border transition-colors duration-150 active:scale-[0.99]',
+                'flex items-center gap-4 px-4 py-3.5 rounded-xl border transition-all duration-150 active:scale-[0.98]',
                 item.escalated
                     ? 'border-rose-500/30 bg-rose-500/5 hover:bg-rose-500/10'
                     : 'border-zinc-800/50 bg-zinc-900/30 hover:bg-zinc-900/60'
