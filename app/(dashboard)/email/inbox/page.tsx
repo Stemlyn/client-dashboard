@@ -13,8 +13,8 @@ import { useWorkItems } from '@/hooks/useWorkItems';
 import type { WorkItemSummary } from '@/types/work-item';
 
 type QuickFilter =
-    | 'all' | 'my_work' | 'unassigned' | 'unopened'
-    | 'sla_at_risk' | 'sla_breached' | 'escalated'
+    | 'needs_attention' | 'all' | 'my_work' | 'unassigned' | 'unopened'
+    | 'at_risk' | 'sla_at_risk' | 'sla_breached' | 'escalated'
     | 'critical' | 'high' | 'medium' | 'low';
 
 interface FilterGroup {
@@ -26,10 +26,12 @@ const FILTER_GROUPS: FilterGroup[] = [
     {
         label: 'Queue',
         items: [
+            { key: 'needs_attention', label: 'Needs Attention', icon: AlertTriangle },
             { key: 'all', label: 'All conversations', icon: LayoutGrid },
             { key: 'my_work', label: 'Assigned to me', icon: User },
             { key: 'unassigned', label: 'Unassigned', icon: UserX },
             { key: 'unopened', label: 'Not opened yet', icon: CircleDot },
+            { key: 'at_risk', label: 'At Risk', icon: Flame },
         ],
     },
     {
@@ -56,10 +58,12 @@ const CURRENT_USER_NAME = 'Development User';
 
 function matchesFilter(item: WorkItemSummary, filter: QuickFilter): boolean {
     switch (filter) {
+        case 'needs_attention': return item.needsAttention;
         case 'all': return true;
         case 'my_work': return item.assigneeName === CURRENT_USER_NAME;
         case 'unassigned': return item.assigneeName === null;
         case 'unopened': return item.status === 'UNOPENED';
+        case 'at_risk': return item.atRisk;
         case 'sla_at_risk': return item.sla.status === 'RUNNING' && item.sla.percentElapsed >= 80;
         case 'sla_breached': return item.sla.status === 'BREACHED';
         case 'escalated': return item.escalated;
@@ -77,7 +81,7 @@ function matchesFilter(item: WorkItemSummary, filter: QuickFilter): boolean {
  */
 export default function InboxPage() {
     const router = useRouter();
-    const [activeFilter, setActiveFilter] = useState<QuickFilter>('all');
+    const [activeFilter, setActiveFilter] = useState<QuickFilter>('needs_attention');
     const [typeFilter, setTypeFilter] = useState<string>('all');
     const [composeOpen, setComposeOpen] = useState(false);
     const [ticketQuery, setTicketQuery] = useState('');
