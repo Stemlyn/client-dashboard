@@ -113,7 +113,7 @@ export default function InboxPage() {
 
     const items: WorkItemSummary[] = data?.data ?? [];
 
-    const filtered = useMemo(() => {
+    const baseItems = useMemo(() => {
         return items.filter((item) => {
             // Email's own inbox — WhatsApp has its own separate inbox at
             // /whatsapp/inbox now, so a WhatsApp ticket shouldn't also show
@@ -123,18 +123,30 @@ export default function InboxPage() {
             // never belongs in the "needs my response" queue. It lives in
             // Drafts (while unsent) and Sent (once it goes out).
             if (item.isCompose) return false;
+            return true;
+        });
+    }, [items]);
+
+    const filtered = useMemo(() => {
+        return baseItems.filter((item) => {
             if (!matchesFilter(item, activeFilter)) return false;
             if (typeFilter !== 'all' && item.type !== typeFilter) return false;
             return true;
         });
-    }, [items, activeFilter, typeFilter]);
+    }, [baseItems, activeFilter, typeFilter]);
+
+    const needsAttentionCount = useMemo(() => baseItems.filter((i) => i.needsAttention).length, [baseItems]);
+    const atRiskCount = useMemo(() => baseItems.filter((i) => i.atRisk).length, [baseItems]);
+    const escalatingCount = useMemo(() => baseItems.filter((i) => i.escalated).length, [baseItems]);
 
     return (
         <div className="flex flex-col gap-4 sm:gap-6 h-full">
             <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                     <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Email</h2>
-                    <p className="text-zinc-500 text-sm sm:text-base">Customer conversations that need your response.</p>
+                    <p className="text-zinc-500 text-sm sm:text-base">
+                        {needsAttentionCount} conversation{needsAttentionCount === 1 ? '' : 's'} need{needsAttentionCount === 1 ? 's' : ''} attention.
+                    </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                     <form onSubmit={handleTicketSearch} className="relative hidden sm:block">
@@ -187,6 +199,27 @@ export default function InboxPage() {
                         {f.label}
                     </button>
                 ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                    onClick={() => setActiveFilter('needs_attention')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-colors duration-150"
+                >
+                    <span className="font-bold text-zinc-50">{needsAttentionCount}</span> Need Attention
+                </button>
+                <button
+                    onClick={() => setActiveFilter('at_risk')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-colors duration-150"
+                >
+                    <span className="font-bold text-amber-500">{atRiskCount}</span> At Risk
+                </button>
+                <button
+                    onClick={() => setActiveFilter('escalated')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-zinc-800/50 text-zinc-300 hover:bg-zinc-900 hover:border-zinc-700 active:scale-[0.98] transition-colors duration-150"
+                >
+                    <span className="font-bold text-rose-500">{escalatingCount}</span> Escalating
+                </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4 lg:gap-6 items-start">
