@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     Inbox as InboxIcon, Pencil, LayoutGrid, User, UserX, CircleDot,
-    Clock, ShieldAlert, Flame, ArrowUp, Minus, ArrowDown, AlertTriangle, Search,
+    Clock, ShieldAlert, Flame, ArrowUp, Minus, ArrowDown, AlertTriangle, Search, Timer,
 } from 'lucide-react';
 import { cn } from '@/components/ui/dashboard-components';
 import { WorkItemRow } from '@/components/email/work-item-row';
@@ -31,7 +31,7 @@ const FILTER_GROUPS: FilterGroup[] = [
             { key: 'my_work', label: 'Assigned to me', icon: User },
             { key: 'unassigned', label: 'Unassigned', icon: UserX },
             { key: 'unopened', label: 'Not opened yet', icon: CircleDot },
-            { key: 'at_risk', label: 'At Risk', icon: Flame },
+            { key: 'at_risk', label: 'At Risk', icon: Timer },
         ],
     },
     {
