@@ -11,6 +11,7 @@ import type {
 } from '@/types/work-item';
 import { formatTicketCode, isTicketCategory } from '@/lib/tickets/ticket-code';
 import { isWithin24hWindow } from '@/lib/whatsapp-window';
+import { isAtRisk, computeNextAction, deriveAiSignal } from './inbox-signals';
 
 /**
  * Maps a real EmailEvent row into the WorkItem UI shape.
@@ -35,6 +36,7 @@ export interface RawEmailEventForAdapter {
     updated_at: Date | string;
     sla_deadline: Date | string | null;
     escalation_reason: string | null;
+    metadata: unknown;
     external_message_id: string;
     from_address?: string | null;
     from_name?: string | null;
@@ -251,21 +253,32 @@ export function toWorkItemSummary(event: RawEmailEventForAdapter): WorkItemSumma
           })
         : null;
 
+    const status = mapStatus(event.current_state);
+    const sla = buildSlaInstance(event);
+    const escalated = event.current_state === 'escalated';
+    const assigneeName = event.assigned_user?.full_name ?? null;
+    const atRisk = isAtRisk(status, sla);
+    const nextAction = computeNextAction({ status, assigneeName, atRisk, escalated, remainingMinutes: sla.remainingMinutes });
+    const escalationState: WorkItemSummary['escalationState'] = escalated ? 'ESCALATED' : assigneeName ? 'ACTIVE' : 'UNASSIGNED';
+    const aiSignal = deriveAiSignal(event.metadata, status);
+    const priority = mapPriority(event.priority);
+    const needsAttention = escalated || priority === 'CRITICAL' || priority === 'HIGH' || assigneeName === null || atRisk || aiSignal !== null;
+
     return {
         id: event.id,
         ticketNumber: event.ticket_number ?? null,
         category,
         ticketCode: formatTicketCode(category, event.ticket_number ?? null),
-        priority: mapPriority(event.priority),
+        priority,
         customerName: event.from_name || event.from_address || UNTRACKED_CUSTOMER_NAME,
         customerEmail: event.from_address ?? '',
         subject: event.subject ?? '(no subject)',
         type: inferType(event.department?.name, event.intent),
         department: event.department?.name ?? 'Unassigned',
-        assigneeName: event.assigned_user?.full_name ?? null,
-        status: mapStatus(event.current_state),
-        sla: buildSlaInstance(event),
-        escalated: event.current_state === 'escalated',
+        assigneeName,
+        status,
+        sla,
+        escalated,
         lastActivityAt: new Date(event.updated_at).toISOString(),
         connection: event.source ?? 'email',
         hasDraft: event.messages?.some((m) => m.direction === 'DRAFT') ?? false,
@@ -277,6 +290,11 @@ export function toWorkItemSummary(event: RawEmailEventForAdapter): WorkItemSumma
         windowRemainingMinutes: window
             ? Math.max(Math.round((new Date(window.expiresAt).getTime() - Date.now()) / 60_000), 0)
             : null,
+        atRisk,
+        nextAction,
+        escalationState,
+        aiSignal,
+        needsAttention,
     };
 }
 
