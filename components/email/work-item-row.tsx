@@ -19,8 +19,39 @@ function initials(name: string): string {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+interface RowSignal {
+    text: string;
+    tone: 'risk' | 'action' | 'escalated' | 'ai';
+}
+
+/** Priority order: At Risk > Next Action > Escalation > AI Signal — matches
+ *  the design doc exactly. Only one line is ever shown, to avoid clutter. */
+function pickRowSignal(item: WorkItemSummary): RowSignal | null {
+    if (item.atRisk && item.nextAction) {
+        return { text: item.nextAction.label, tone: 'risk' };
+    }
+    if (item.nextAction) {
+        return { text: item.nextAction.label, tone: 'action' };
+    }
+    if (item.escalationState === 'ESCALATED') {
+        return { text: 'Escalated', tone: 'escalated' };
+    }
+    if (item.aiSignal) {
+        return { text: `${item.aiSignal.label} · ${item.aiSignal.detail}`, tone: 'ai' };
+    }
+    return null;
+}
+
+const SIGNAL_TONE_CLASS: Record<RowSignal['tone'], string> = {
+    risk: 'text-amber-500',
+    action: 'text-sky-400',
+    escalated: 'text-rose-500',
+    ai: 'text-emerald-500',
+};
+
 /** Visual content only — no navigation/selection behavior of its own. */
 export function WorkItemRowContent({ item }: { item: WorkItemSummary }) {
+    const rowSignal = pickRowSignal(item);
     return (
         <div
             className={cn(
@@ -71,6 +102,11 @@ export function WorkItemRowContent({ item }: { item: WorkItemSummary }) {
                     <span className="shrink-0">·</span>
                     <span className="truncate">{item.assigneeName ? item.assigneeName : 'Unassigned'}</span>
                 </div>
+                {rowSignal && (
+                    <span className={cn('text-[11px] font-medium truncate', SIGNAL_TONE_CLASS[rowSignal.tone])}>
+                        {rowSignal.text}
+                    </span>
+                )}
             </div>
 
             <div className="flex flex-col items-end gap-2 shrink-0">
