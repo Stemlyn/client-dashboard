@@ -155,8 +155,11 @@ export async function pollConnection(connectionId: string): Promise<PollResult> 
                 // One folder's failure (deleted folder, permission change)
                 // doesn't abort the rest — same isolation principle as
                 // pollAllConnections not letting one connection's failure
-                // stop the others below.
-                lastError = folderError instanceof Error ? folderError.message : `Unknown error syncing ${target.folderPath}`;
+                // stop the others below. Prefix with the folder path so a
+                // multi-folder mailbox's error message says which folder
+                // broke, not just the last one to fail.
+                const message = folderError instanceof Error ? folderError.message : 'Unknown error';
+                lastError = `${target.folderPath}: ${message}`;
             }
         }
 
