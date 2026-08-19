@@ -166,7 +166,7 @@ export default function InboxPage() {
                     </form>
                     <button
                         onClick={() => setComposeOpen(true)}
-                        className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-black font-bold text-sm transition-colors shrink-0"
+                        className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.97] text-black font-bold text-sm transition-colors duration-150 shrink-0"
                     >
                         <Pencil size={15} /> <span className="hidden sm:inline">Compose</span>
                     </button>
@@ -189,7 +189,7 @@ export default function InboxPage() {
                         key={f.key}
                         onClick={() => setActiveFilter(f.key)}
                         className={cn(
-                            'flex items-center gap-1.5 text-left px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors',
+                            'flex items-center gap-1.5 text-left px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors duration-150 active:scale-[0.97]',
                             activeFilter === f.key
                                 ? 'bg-zinc-50 text-zinc-950 font-medium'
                                 : 'text-zinc-400 bg-zinc-900/50 border border-zinc-800/50'
@@ -235,7 +235,7 @@ export default function InboxPage() {
                                     key={f.key}
                                     onClick={() => setActiveFilter(f.key)}
                                     className={cn(
-                                        'flex items-center gap-2.5 text-left px-3 py-1.5 rounded-lg text-sm transition-colors',
+                                        'flex items-center gap-2.5 text-left px-3 py-1.5 rounded-lg text-sm transition-colors duration-150 active:scale-[0.97]',
                                         activeFilter === f.key
                                             ? 'bg-zinc-50 text-zinc-950 font-medium'
                                             : 'text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/50'
