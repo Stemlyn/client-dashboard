@@ -5,6 +5,7 @@ import { decryptSecret } from '@/lib/crypto';
 import { ingestInboundEmail } from '@/lib/ingest-email';
 import { stripHtml } from '@/lib/html';
 import type { IncomingAttachment } from '@/lib/attachment-persist';
+import { resolveFolderSyncTargets, type FolderSyncTarget } from '@/lib/imap-folder-sync';
 
 export interface PollResult {
     connectionId: string;
@@ -17,15 +18,101 @@ export interface PollResult {
 // incremental sync from the last UID actually seen.
 const INITIAL_BACKFILL = 10;
 
+interface ConnectionForSync {
+    id: string;
+    tenant_id: string;
+    email_address: string;
+}
+
 /**
- * Polls one connected mailbox for messages newer than the last synced UID,
- * parses each, and ingests it through the same routing/SLA path as every
- * other source. UID-based (not date or \Seen flag) because it's the only
- * IMAP-native way to know "have I already processed this message" that
- * survives the user reading mail in a real client too.
+ * Syncs one IMAP folder against one cursor, ingesting every new message
+ * through the same routing/SLA path as every other source. Returns the
+ * highest UID seen (or the prior cursor unchanged if nothing new arrived)
+ * so the caller can persist it wherever this target's cursor lives — this
+ * function never writes to the database itself, only reads/fetches IMAP.
+ */
+async function syncFolder(
+    client: ImapFlow,
+    connection: ConnectionForSync,
+    target: FolderSyncTarget
+): Promise<{ fetched: number; highestUid: number }> {
+    let fetched = 0;
+    const lock = await client.getMailboxLock(target.folderPath);
+    try {
+        const mailboxStatus = client.mailbox;
+        const uidNext = mailboxStatus && typeof mailboxStatus === 'object' ? mailboxStatus.uidNext : undefined;
+        const startUid = target.sinceUid
+            ? target.sinceUid + 1
+            : Math.max(1, (uidNext ?? 1) - INITIAL_BACKFILL);
+
+        let highestUid = target.sinceUid ?? 0;
+
+        for await (const msg of client.fetch(
+            `${startUid}:*`,
+            { uid: true, source: true },
+            { uid: true }
+        )) {
+            if (!msg.source) continue;
+            const parsed = await simpleParser(msg.source);
+
+            const messageId = parsed.messageId || `imap-${connection.id}-${msg.uid}`;
+            const references = Array.isArray(parsed.references) ? parsed.references[0] : parsed.references;
+            const fromAddr = parsed.from?.value?.[0];
+
+            // Prefer the real HTML part when the sender's client sent one —
+            // the plain-text alternative often carries visible
+            // "Label <mailto:...>" / "<tel:...>" URL annotations (common in
+            // corporate signature blocks) that read as garbled raw markup
+            // when shown as-is instead of as an actual link.
+            const htmlBody = typeof parsed.html === 'string' ? parsed.html : null;
+            const textBody = parsed.text ?? (htmlBody ? stripHtml(htmlBody) : null);
+
+            // Only real attachments — inline images referenced by the
+            // HTML body itself (cid:/related) are already part of
+            // content_html and would otherwise show up twice.
+            const attachments: IncomingAttachment[] = (parsed.attachments ?? [])
+                .filter((a) => a.contentDisposition !== 'inline')
+                .map((a) => ({
+                    filename: a.filename || 'attachment',
+                    contentType: a.contentType,
+                    contentBase64: Buffer.from(a.content).toString('base64'),
+                }));
+
+            await ingestInboundEmail(connection.tenant_id, {
+                external_message_id: messageId,
+                external_thread_id: references || messageId,
+                subject: parsed.subject ?? null,
+                content: textBody,
+                content_html: htmlBody,
+                source: connection.email_address,
+                from_address: fromAddr?.address ?? null,
+                from_name: fromAddr?.name ?? null,
+                attachments,
+            });
+
+            fetched += 1;
+            if (msg.uid > highestUid) highestUid = msg.uid;
+        }
+
+        return { fetched, highestUid };
+    } finally {
+        lock.release();
+    }
+}
+
+/**
+ * Polls one connected mailbox for messages newer than the last synced UID
+ * in each of its enabled folders (or just INBOX, if no MailboxFolderMapping
+ * rows exist for it yet — see lib/imap-folder-sync.ts). UID-based (not date
+ * or \Seen flag) because it's the only IMAP-native way to know "have I
+ * already processed this message" that survives the user reading mail in a
+ * real client too.
  */
 export async function pollConnection(connectionId: string): Promise<PollResult> {
-    const connection = await prisma.emailConnection.findUnique({ where: { id: connectionId } });
+    const connection = await prisma.emailConnection.findUnique({
+        where: { id: connectionId },
+        include: { folder_mappings: true },
+    });
     if (!connection || connection.status !== 'CONNECTED') {
         return { connectionId, fetched: 0 };
     }
@@ -41,75 +128,44 @@ export async function pollConnection(connectionId: string): Promise<PollResult> 
         logger: false,
     });
 
-    let fetched = 0;
+    const targets = resolveFolderSyncTargets(connection, connection.folder_mappings);
+    let totalFetched = 0;
+    let lastError: string | null = null;
+
     try {
         await client.connect();
-        const lock = await client.getMailboxLock('INBOX');
-        try {
-            const mailboxStatus = client.mailbox;
-            const uidNext = mailboxStatus && typeof mailboxStatus === 'object' ? mailboxStatus.uidNext : undefined;
-            const startUid = connection.last_synced_uid
-                ? connection.last_synced_uid + 1
-                : Math.max(1, (uidNext ?? 1) - INITIAL_BACKFILL);
 
-            let highestUid = connection.last_synced_uid ?? 0;
+        for (const target of targets) {
+            try {
+                const { fetched, highestUid } = await syncFolder(client, connection, target);
+                totalFetched += fetched;
 
-            for await (const msg of client.fetch(
-                `${startUid}:*`,
-                { uid: true, source: true },
-                { uid: true }
-            )) {
-                if (!msg.source) continue;
-                const parsed = await simpleParser(msg.source);
-
-                const messageId = parsed.messageId || `imap-${connection.id}-${msg.uid}`;
-                const references = Array.isArray(parsed.references) ? parsed.references[0] : parsed.references;
-                const fromAddr = parsed.from?.value?.[0];
-
-                // Prefer the real HTML part when the sender's client sent one —
-                // the plain-text alternative often carries visible
-                // "Label <mailto:...>" / "<tel:...>" URL annotations (common in
-                // corporate signature blocks) that read as garbled raw markup
-                // when shown as-is instead of as an actual link.
-                const htmlBody = typeof parsed.html === 'string' ? parsed.html : null;
-                const textBody = parsed.text ?? (htmlBody ? stripHtml(htmlBody) : null);
-
-                // Only real attachments — inline images referenced by the
-                // HTML body itself (cid:/related) are already part of
-                // content_html and would otherwise show up twice.
-                const attachments: IncomingAttachment[] = (parsed.attachments ?? [])
-                    .filter((a) => a.contentDisposition !== 'inline')
-                    .map((a) => ({
-                        filename: a.filename || 'attachment',
-                        contentType: a.contentType,
-                        contentBase64: Buffer.from(a.content).toString('base64'),
-                    }));
-
-                await ingestInboundEmail(connection.tenant_id, {
-                    external_message_id: messageId,
-                    external_thread_id: references || messageId,
-                    subject: parsed.subject ?? null,
-                    content: textBody,
-                    content_html: htmlBody,
-                    source: connection.email_address,
-                    from_address: fromAddr?.address ?? null,
-                    from_name: fromAddr?.name ?? null,
-                    attachments,
-                });
-
-                fetched += 1;
-                if (msg.uid > highestUid) highestUid = msg.uid;
+                if (target.cursorTarget.type === 'connection') {
+                    await prisma.emailConnection.update({
+                        where: { id: connection.id },
+                        data: { last_synced_uid: highestUid },
+                    });
+                } else {
+                    await prisma.mailboxFolderMapping.update({
+                        where: { id: target.cursorTarget.mappingId },
+                        data: { last_synced_uid: highestUid },
+                    });
+                }
+            } catch (folderError) {
+                // One folder's failure (deleted folder, permission change)
+                // doesn't abort the rest — same isolation principle as
+                // pollAllConnections not letting one connection's failure
+                // stop the others below.
+                lastError = folderError instanceof Error ? folderError.message : `Unknown error syncing ${target.folderPath}`;
             }
-
-            await prisma.emailConnection.update({
-                where: { id: connection.id },
-                data: { last_synced_uid: highestUid, last_synced_at: new Date(), last_error: null },
-            });
-        } finally {
-            lock.release();
         }
+
         await client.logout();
-        return { connectionId, fetched };
+        await prisma.emailConnection.update({
+            where: { id: connection.id },
+            data: { last_synced_at: new Date(), last_error: lastError },
+        });
+        return { connectionId, fetched: totalFetched, error: lastError ?? undefined };
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown IMAP error';
         // Deliberately does NOT touch `status` — a transient receive-side
@@ -122,7 +178,7 @@ export async function pollConnection(connectionId: string): Promise<PollResult> 
         } catch {
             // already closed/never opened — nothing to do
         }
-        return { connectionId, fetched, error: message };
+        return { connectionId, fetched: totalFetched, error: message };
     }
 }
 
