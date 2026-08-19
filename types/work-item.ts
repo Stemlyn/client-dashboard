@@ -118,6 +118,21 @@ export interface WorkItemSummary {
     // SlaInstance.remainingMinutes below — computed server-side so the
     // client never needs an impure Date.now() read during render.
     windowRemainingMinutes: number | null;
+    // --- Operational intelligence layer (added 2026-08-19) ---
+    // Rule-based proxy, not predictive — see lib/inbox-signals.ts.
+    atRisk: boolean;
+    nextAction: { label: string; dueInMinutes: number | null } | null;
+    // Derived from `escalated` + `assigneeName` — mirrors buildEscalation's
+    // single-level-only model (no manager/team-lead chain exists yet).
+    escalationState: 'ESCALATED' | 'ACTIVE' | 'UNASSIGNED';
+    // Only non-null once an AI classification exists for this ticket (see
+    // lib/inbox-signals.ts's deriveAiSignal) — most tickets will have this
+    // as null until the AI-triage branch merges, and that's correct, not
+    // a bug: never show a signal implying classification that didn't happen.
+    aiSignal: { label: string; detail: string } | null;
+    // OR of: escalated, priority CRITICAL/HIGH, unassigned, atRisk, or a
+    // non-null aiSignal — computed in the adapter (Task 3), not here.
+    needsAttention: boolean;
 }
 
 export interface WorkItemDetail extends WorkItemSummary {
