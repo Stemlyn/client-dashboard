@@ -12,12 +12,12 @@ const payload: IntakePayload = {
 test('GroqProvider: classify posts to chat/completions with a bearer token and parses the response', async (t) => {
     const originalFetch = global.fetch;
     let capturedUrl: string | undefined;
-    let capturedHeaders: any;
-    let capturedBody: any;
-    global.fetch = (async (url: string, init: any) => {
+    let capturedHeaders: Record<string, string> | undefined;
+    let capturedBody: unknown;
+    global.fetch = (async (url: string, init?: RequestInit) => {
         capturedUrl = url;
-        capturedHeaders = init.headers;
-        capturedBody = JSON.parse(init.body);
+        capturedHeaders = init?.headers as Record<string, string>;
+        capturedBody = JSON.parse(init?.body as string);
         return {
             ok: true,
             json: async () => ({
@@ -39,8 +39,8 @@ test('GroqProvider: classify posts to chat/completions with a bearer token and p
     const result = await provider.classify(payload);
 
     assert.equal(capturedUrl, 'https://api.groq.com/openai/v1/chat/completions');
-    assert.equal(capturedHeaders.Authorization, 'Bearer test-key');
-    assert.equal(capturedBody.response_format.type, 'json_object');
+    assert.equal(capturedHeaders?.Authorization, 'Bearer test-key');
+    assert.equal((capturedBody as { response_format: { type: string } }).response_format.type, 'json_object');
     assert.equal(result.phase, 'General Communications');
     assert.equal(result.provider_meta.provider_name, 'groq');
 });
@@ -66,10 +66,10 @@ test('GroqProvider: healthCheck returns false on network error instead of throwi
 test('GroqProvider: healthCheck hits the models endpoint with a bearer token', async (t) => {
     const originalFetch = global.fetch;
     let capturedUrl: string | undefined;
-    let capturedHeaders: any;
-    global.fetch = (async (url: string, init: any) => {
+    let capturedHeaders: Record<string, string> | undefined;
+    global.fetch = (async (url: string, init?: RequestInit) => {
         capturedUrl = url;
-        capturedHeaders = init.headers;
+        capturedHeaders = init?.headers as Record<string, string>;
         return { ok: true };
     }) as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
@@ -77,7 +77,7 @@ test('GroqProvider: healthCheck hits the models endpoint with a bearer token', a
     const provider = new GroqProvider({ apiKey: 'test-key' });
     assert.equal(await provider.healthCheck(), true);
     assert.equal(capturedUrl, 'https://api.groq.com/openai/v1/models');
-    assert.equal(capturedHeaders.Authorization, 'Bearer test-key');
+    assert.equal(capturedHeaders?.Authorization, 'Bearer test-key');
 });
 
 test('GroqProvider: name is "groq"', () => {

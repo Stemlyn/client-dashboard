@@ -12,8 +12,8 @@ const payload: IntakePayload = {
 test('OllamaProvider: classify posts to /api/generate and parses the model response', async (t) => {
     const originalFetch = global.fetch;
     let capturedUrl: string | undefined;
-    let capturedInit: any;
-    global.fetch = (async (url: string, init: any) => {
+    let capturedInit: RequestInit | undefined;
+    global.fetch = (async (url: string, init?: RequestInit) => {
         capturedUrl = url;
         capturedInit = init;
         return {
@@ -33,9 +33,9 @@ test('OllamaProvider: classify posts to /api/generate and parses the model respo
     const result = await provider.classify(payload);
 
     assert.equal(capturedUrl, 'http://test-host:11434/api/generate');
-    assert.equal(capturedInit.method, 'POST');
-    assert.equal(capturedInit.headers['Content-Type'], 'application/json');
-    const capturedBody = JSON.parse(capturedInit.body);
+    assert.equal(capturedInit?.method, 'POST');
+    assert.equal((capturedInit?.headers as Record<string, string>)['Content-Type'], 'application/json');
+    const capturedBody = JSON.parse(capturedInit?.body as string);
     assert.equal(capturedBody.model, 'llama3.1:8b');
     assert.equal(capturedBody.format, 'json');
     assert.equal(result.phase, 'Leads');

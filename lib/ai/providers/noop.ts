@@ -9,7 +9,8 @@ import type { AIProvider, IntakePayload, ClassificationResult } from '../interfa
 export class NoOpProvider implements AIProvider {
     readonly name = 'none';
 
-    async classify(_payload: IntakePayload): Promise<ClassificationResult> {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature must match AIProvider.classify
+    async classify(payload: IntakePayload): Promise<ClassificationResult> {
         return {
             phase: 'General Communications',
             category: 'unclassified',

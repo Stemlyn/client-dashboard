@@ -28,8 +28,9 @@ test('validateClassificationShape: throws on an invalid phase', () => {
 });
 
 test('validateClassificationShape: throws on a missing category', () => {
-    const { category, ...rest } = validObject();
-    assert.throws(() => validateClassificationShape(rest), /invalid or missing "category"/);
+    const obj: Record<string, unknown> = validObject();
+    delete obj.category;
+    assert.throws(() => validateClassificationShape(obj), /invalid or missing "category"/);
 });
 
 test('validateClassificationShape: throws on an invalid priority', () => {
@@ -41,8 +42,9 @@ test('validateClassificationShape: throws on a non-numeric confidence_score', ()
 });
 
 test('validateClassificationShape: throws on a missing detected_intent', () => {
-    const { detected_intent, ...rest } = validObject();
-    assert.throws(() => validateClassificationShape(rest), /invalid or missing "detected_intent"/);
+    const obj: Record<string, unknown> = validObject();
+    delete obj.detected_intent;
+    assert.throws(() => validateClassificationShape(obj), /invalid or missing "detected_intent"/);
 });
 
 test('validateClassificationShape: throws on entities not being an object', () => {
