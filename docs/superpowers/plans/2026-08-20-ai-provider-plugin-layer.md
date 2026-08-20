@@ -307,6 +307,7 @@ test('MockProvider: career keywords route to General Communications', async () =
     );
     assert.equal(result.phase, 'General Communications');
     assert.equal(result.category, 'HR/Careers');
+    assert.equal(result.priority, 'Low');
 });
 
 test('MockProvider: unmatched content falls back to Support/General Inquiry', async () => {
@@ -314,6 +315,16 @@ test('MockProvider: unmatched content falls back to Support/General Inquiry', as
     const result = await provider.classify(payload('Hello, just checking in'));
     assert.equal(result.phase, 'Support');
     assert.equal(result.category, 'General Inquiry');
+    assert.equal(result.priority, 'Low');
+});
+
+test('MockProvider: careers keywords take priority over sales keywords when both match', async () => {
+    const provider = new MockProvider({ latencyMs: 0 });
+    const result = await provider.classify(
+        payload('I want to apply for this position, and also get a demo of your pricing')
+    );
+    assert.equal(result.phase, 'General Communications');
+    assert.equal(result.category, 'HR/Careers');
 });
 
 test('MockProvider: urgency keyword forces High priority regardless of phase', async () => {
@@ -351,7 +362,11 @@ Expected: FAIL — `Cannot find module './mock.ts'`
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
 
 const URGENCY_PATTERN = /\b(urgent|asap|immediately|critical|down|emergency)\b/i;
-const CAREERS_PATTERN = /\b(job|career|resume|cv|hiring|position|apply)\b/i;
+// Deliberately NOT bare "job"/"position"/"apply" — those are common enough
+// words in ordinary Sales/Support text ("apply this discount", "print job
+// failed", "your position on refunds") that, checked first in branch order,
+// they'd misroute unrelated messages into Careers. Multi-word phrases only.
+const CAREERS_PATTERN = /\b(career|careers|resume|cv|hiring|job opening|job application|open position|apply for)\b/i;
 const SALES_PATTERN = /\b(price|pricing|demo|quote|purchase|buy|trial)\b/i;
 const SUPPORT_PATTERN = /\b(bug|broken|refund|complaint|error|not working|issue)\b/i;
 
@@ -448,7 +463,7 @@ export class MockProvider implements AIProvider {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/mock.test.ts`
-Expected: `# pass 8`, `# fail 0`
+Expected: `# pass 9`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -513,7 +528,7 @@ test('OllamaProvider: classify posts to /api/generate and parses the model respo
 
 test('OllamaProvider: throws on a non-OK response', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 500, statusText: 'Internal Server Error' })) as typeof fetch;
+    global.fetch = (async () => ({ ok: false, status: 500, statusText: 'Internal Server Error' })) as unknown as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new OllamaProvider();
@@ -650,6 +665,252 @@ git add lib/ai/providers/ollama.ts lib/ai/providers/ollama.test.ts
 git commit -m "feat(ai): add OllamaProvider"
 ```
 
+- [ ] **Step 6: Fix — a real model's "JSON mode" only guarantees valid JSON syntax, not the right shape**
+
+Found in review: `format: 'json'` (and Gemini/Groq's equivalents in Tasks 6-7) constrains the model's output to *parseable* JSON, not to `ClassificationResult`'s actual shape — a small local model can return well-formed-but-wrong-shaped JSON (e.g. `{"foo":"bar"}`, or `null`). `JSON.parse` doesn't catch that; it would succeed and `classify()` would silently return a `ClassificationResult` with `phase`/`category`/etc. all `undefined`, instead of throwing. This defeats `AIManager`'s fallback-to-`NoOp` safety net from Task 8, which only triggers when a provider *throws* — a wrong-shaped-but-non-throwing return value sails straight through. Since this file is the template Gemini/Groq (Tasks 6-7) copy, fix it here with a shared validator both of those tasks will import too, rather than duplicating ad-hoc validation three times.
+
+Create `lib/ai/providers/validate-classification.ts`:
+
+```ts
+// lib/ai/providers/validate-classification.ts
+import type { ClassificationResult } from '../interfaces';
+
+const VALID_PHASES = new Set(['Leads', 'Support', 'General Communications']);
+const VALID_PRIORITIES = new Set(['Low', 'Medium', 'High']);
+
+/**
+ * A model's "JSON mode" (Ollama's `format: 'json'`, Gemini's
+ * `responseMimeType: 'application/json'`, Groq's `response_format:
+ * {type:'json_object'}`) only guarantees syntactically valid JSON, not
+ * that it matches ClassificationResult's shape. Without this check, a
+ * well-formed-but-wrong-shaped response would silently become a
+ * ClassificationResult with undefined fields instead of throwing — which
+ * defeats AIManager's fallback-to-NoOp safety net, since that only
+ * triggers on a thrown error, not a wrong-shaped return value.
+ */
+export function validateClassificationShape(
+    parsed: unknown
+): asserts parsed is Omit<ClassificationResult, 'provider_meta'> {
+    if (typeof parsed !== 'object' || parsed === null) {
+        throw new Error('Model response is not a JSON object');
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.phase !== 'string' || !VALID_PHASES.has(obj.phase)) {
+        throw new Error(`Model response has invalid or missing "phase": ${JSON.stringify(obj.phase)}`);
+    }
+    if (typeof obj.category !== 'string') {
+        throw new Error('Model response has invalid or missing "category"');
+    }
+    if (typeof obj.priority !== 'string' || !VALID_PRIORITIES.has(obj.priority)) {
+        throw new Error(`Model response has invalid or missing "priority": ${JSON.stringify(obj.priority)}`);
+    }
+    if (typeof obj.confidence_score !== 'number' || Number.isNaN(obj.confidence_score)) {
+        throw new Error('Model response has invalid or missing "confidence_score"');
+    }
+    if (typeof obj.detected_intent !== 'string') {
+        throw new Error('Model response has invalid or missing "detected_intent"');
+    }
+    if (typeof obj.entities !== 'object' || obj.entities === null || Array.isArray(obj.entities)) {
+        throw new Error('Model response has invalid or missing "entities"');
+    }
+    if (!Array.isArray(obj.suggested_actions) || !obj.suggested_actions.every((a) => typeof a === 'string')) {
+        throw new Error('Model response has invalid or missing "suggested_actions"');
+    }
+}
+```
+
+Test it at `lib/ai/providers/validate-classification.test.ts`:
+
+```ts
+// lib/ai/providers/validate-classification.test.ts
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validateClassificationShape } from './validate-classification.ts';
+
+function validObject() {
+    return {
+        phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium',
+        confidence_score: 0.9, detected_intent: 'purchase_interest',
+        entities: {}, suggested_actions: [],
+    };
+}
+
+test('validateClassificationShape: accepts a well-formed object without throwing', () => {
+    assert.doesNotThrow(() => validateClassificationShape(validObject()));
+});
+
+test('validateClassificationShape: throws on null', () => {
+    assert.throws(() => validateClassificationShape(null), /not a JSON object/);
+});
+
+test('validateClassificationShape: throws on a non-object', () => {
+    assert.throws(() => validateClassificationShape('null'), /not a JSON object/);
+});
+
+test('validateClassificationShape: throws on an invalid phase', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), phase: 'Unknown' }), /invalid or missing "phase"/);
+});
+
+test('validateClassificationShape: throws on a missing category', () => {
+    const { category, ...rest } = validObject();
+    assert.throws(() => validateClassificationShape(rest), /invalid or missing "category"/);
+});
+
+test('validateClassificationShape: throws on an invalid priority', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), priority: 'Urgent' }), /invalid or missing "priority"/);
+});
+
+test('validateClassificationShape: throws on a non-numeric confidence_score', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), confidence_score: 'high' }), /invalid or missing "confidence_score"/);
+});
+
+test('validateClassificationShape: throws on a missing detected_intent', () => {
+    const { detected_intent, ...rest } = validObject();
+    assert.throws(() => validateClassificationShape(rest), /invalid or missing "detected_intent"/);
+});
+
+test('validateClassificationShape: throws on entities not being an object', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), entities: 'none' }), /invalid or missing "entities"/);
+});
+
+test('validateClassificationShape: throws on entities being an array instead of an object', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), entities: [] }), /invalid or missing "entities"/);
+});
+
+test('validateClassificationShape: throws on suggested_actions not being an array', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), suggested_actions: 'do something' }), /invalid or missing "suggested_actions"/);
+});
+
+test('validateClassificationShape: throws on suggested_actions containing non-string elements', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), suggested_actions: [1, 2, 3] }), /invalid or missing "suggested_actions"/);
+});
+```
+
+Wire it into `lib/ai/providers/ollama.ts` — add the import and call `validateClassificationShape(parsed)` right after `JSON.parse`, before building the return value:
+
+```ts
+import { validateClassificationShape } from './validate-classification.ts';
+// ... (rest of imports/constants unchanged)
+
+    async classify(payload: IntakePayload): Promise<ClassificationResult> {
+        const start = Date.now();
+        const response = await fetch(`${this.host}/api/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                model: this.model,
+                system: SYSTEM_PROMPT,
+                prompt: buildUserPrompt(payload),
+                format: 'json',
+                stream: false,
+            }),
+        });
+
+        if (!response.ok) {
+            throw new Error(`Ollama request failed: ${response.status} ${response.statusText}`);
+        }
+
+        const body = await response.json();
+        const parsed = JSON.parse(body.response);
+        validateClassificationShape(parsed);
+
+        return {
+            ...parsed,
+            provider_meta: {
+                provider_name: 'ollama',
+                model_name: this.model,
+                latency_ms: Date.now() - start,
+            },
+        };
+    }
+```
+
+Also add a class-level doc comment above `export class OllamaProvider`, matching the sibling `NoOpProvider`/`MockProvider` convention:
+
+```ts
+/**
+ * Classifies via a locally-hosted Ollama model. Any failure — a non-OK
+ * HTTP status, malformed JSON syntax, or valid JSON in the wrong shape —
+ * is a thrown error, never a silently-wrong return value, so AIManager's
+ * fallback to NoOpProvider (Task 8) actually triggers on every real
+ * failure mode, not just the obvious ones.
+ */
+```
+
+Add two new tests to `lib/ai/providers/ollama.test.ts` proving the failure modes this step exists to close, plus strengthen the happy-path test to check `method`/headers (not just URL/body):
+
+```ts
+test('OllamaProvider: classify posts to /api/generate and parses the model response', async (t) => {
+    const originalFetch = global.fetch;
+    let capturedUrl: string | undefined;
+    let capturedInit: any;
+    global.fetch = (async (url: string, init: any) => {
+        capturedUrl = url;
+        capturedInit = init;
+        return {
+            ok: true,
+            json: async () => ({
+                response: JSON.stringify({
+                    phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium',
+                    confidence_score: 0.9, detected_intent: 'purchase_interest',
+                    entities: {}, suggested_actions: ['Assign to sales rep'],
+                }),
+            }),
+        };
+    }) as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new OllamaProvider({ host: 'http://test-host:11434', model: 'llama3.1:8b' });
+    const result = await provider.classify(payload);
+
+    assert.equal(capturedUrl, 'http://test-host:11434/api/generate');
+    assert.equal(capturedInit.method, 'POST');
+    assert.equal(capturedInit.headers['Content-Type'], 'application/json');
+    const capturedBody = JSON.parse(capturedInit.body);
+    assert.equal(capturedBody.model, 'llama3.1:8b');
+    assert.equal(capturedBody.format, 'json');
+    assert.equal(result.phase, 'Leads');
+    assert.equal(result.provider_meta.provider_name, 'ollama');
+    assert.equal(result.provider_meta.model_name, 'llama3.1:8b');
+});
+
+test('OllamaProvider: throws when the model response field is malformed JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({ response: '{not valid json' }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new OllamaProvider();
+    await assert.rejects(() => provider.classify(payload));
+});
+
+test('OllamaProvider: throws when the model returns syntactically valid but wrong-shaped JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({ response: JSON.stringify({ foo: 'bar' }) }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new OllamaProvider();
+    await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
+});
+```
+
+(This replaces the earlier, simpler happy-path test and adds two new tests — `lib/ai/providers/ollama.test.ts` now has 7 tests total, not 5.)
+
+Run: `node --test lib/ai/providers/ollama.test.ts lib/ai/providers/validate-classification.test.ts`
+Expected: `# pass 19` (7 in ollama.test.ts + 12 in validate-classification.test.ts), `# fail 0`
+
+Run `npx tsc --noEmit` — expected clean.
+
+```bash
+git add lib/ai/providers/validate-classification.ts lib/ai/providers/validate-classification.test.ts lib/ai/providers/ollama.ts lib/ai/providers/ollama.test.ts
+git commit -m "fix(ai): validate model output shape, not just JSON syntax, before returning it"
+```
+
 ---
 
 ### Task 6: `GeminiProvider`
@@ -710,7 +971,7 @@ test('GeminiProvider: classify posts to the generateContent endpoint with the AP
 
 test('GeminiProvider: throws on a non-OK response', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 403, statusText: 'Forbidden' })) as typeof fetch;
+    global.fetch = (async () => ({ ok: false, status: 403, statusText: 'Forbidden' })) as unknown as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new GeminiProvider({ apiKey: 'bad-key' });
@@ -726,10 +987,53 @@ test('GeminiProvider: healthCheck returns false on network error instead of thro
     assert.equal(await provider.healthCheck(), false);
 });
 
+test('GeminiProvider: healthCheck hits the model metadata endpoint, not generateContent', async (t) => {
+    const originalFetch = global.fetch;
+    let capturedUrl: string | undefined;
+    global.fetch = (async (url: string) => { capturedUrl = url; return { ok: true }; }) as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key', model: 'gemini-1.5-flash' });
+    assert.equal(await provider.healthCheck(), true);
+    assert.ok(capturedUrl?.includes('gemini-1.5-flash'));
+    assert.ok(capturedUrl?.includes('key=test-key'));
+    assert.ok(!capturedUrl?.includes(':generateContent'), 'healthCheck must not invoke real (billed) inference');
+});
+
 test('GeminiProvider: name is "gemini"', () => {
     assert.equal(new GeminiProvider({ apiKey: 'test-key' }).name, 'gemini');
 });
+
+test('GeminiProvider: throws when the model returns syntactically valid but wrong-shaped JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({ foo: 'bar' }) }] } }],
+        }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key' });
+    await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
+});
+
+test('GeminiProvider: throws when the model response text is malformed JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({
+            candidates: [{ content: { parts: [{ text: '{not valid json' }] } }],
+        }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key' });
+    await assert.rejects(() => provider.classify(payload));
+});
 ```
+
+(7 tests total, not 4 — the plan text below reflects the corrected count. Two gaps closed here: `responseMimeType: 'application/json'` only guarantees valid JSON syntax, not the right shape (same as Task 5's `OllamaProvider`); and the original `healthCheck()` invoked real `generateContent` inference, which would bill/consume quota on every health check — switched to the free model-metadata GET endpoint, matching Ollama's `/api/tags` and Groq's `/models` pattern.)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -741,6 +1045,7 @@ Expected: FAIL — `Cannot find module './gemini.ts'`
 ```ts
 // lib/ai/providers/gemini.ts
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
+import { validateClassificationShape } from './validate-classification.ts';
 
 const DEFAULT_MODEL = 'gemini-1.5-flash';
 
@@ -764,6 +1069,12 @@ interface GeminiOptions {
     model?: string;
 }
 
+/**
+ * Classifies via Google Gemini. Any failure — a non-OK HTTP status,
+ * malformed JSON syntax, or valid JSON in the wrong shape — is a thrown
+ * error, never a silently-wrong return value, so AIManager's fallback to
+ * NoOpProvider (Task 8) actually triggers on every real failure mode.
+ */
 export class GeminiProvider implements AIProvider {
     readonly name = 'gemini';
     private readonly apiKey: string;
@@ -794,6 +1105,7 @@ export class GeminiProvider implements AIProvider {
         const body = await response.json();
         const text = body.candidates[0].content.parts[0].text;
         const parsed = JSON.parse(text);
+        validateClassificationShape(parsed);
 
         return {
             ...parsed,
@@ -807,12 +1119,13 @@ export class GeminiProvider implements AIProvider {
 
     async healthCheck(): Promise<boolean> {
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`;
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }] }),
-            });
+            // A model-metadata GET, not generateContent — this must not
+            // invoke real inference, since a periodic health check that
+            // bills for a live model call every time it runs is a real
+            // cost trap. Ollama's /api/tags and Groq's /models are both
+            // free metadata endpoints; this is the equivalent for Gemini.
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}?key=${this.apiKey}`;
+            const response = await fetch(url);
             return response.ok;
         } catch {
             return false;
@@ -831,7 +1144,7 @@ function buildUserPrompt(payload: IntakePayload): string {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/gemini.test.ts`
-Expected: `# pass 4`, `# fail 0`
+Expected: `# pass 7`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -901,7 +1214,7 @@ test('GroqProvider: classify posts to chat/completions with a bearer token and p
 
 test('GroqProvider: throws on a non-OK response', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 401, statusText: 'Unauthorized' })) as typeof fetch;
+    global.fetch = (async () => ({ ok: false, status: 401, statusText: 'Unauthorized' })) as unknown as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new GroqProvider({ apiKey: 'bad-key' });
@@ -920,7 +1233,23 @@ test('GroqProvider: healthCheck returns false on network error instead of throwi
 test('GroqProvider: name is "groq"', () => {
     assert.equal(new GroqProvider({ apiKey: 'test-key' }).name, 'groq');
 });
+
+test('GroqProvider: throws when the model returns syntactically valid but wrong-shaped JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({
+            choices: [{ message: { content: JSON.stringify({ foo: 'bar' }) } }],
+        }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GroqProvider({ apiKey: 'test-key' });
+    await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
+});
 ```
+
+(5 tests total, not 4 — the plan text below reflects the corrected count. Same gap as Task 5/6: `response_format: {type:'json_object'}` only guarantees valid JSON syntax, not the right shape.)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -932,6 +1261,7 @@ Expected: FAIL — `Cannot find module './groq.ts'`
 ```ts
 // lib/ai/providers/groq.ts
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
+import { validateClassificationShape } from './validate-classification.ts';
 
 const DEFAULT_MODEL = 'llama-3.1-8b-instant';
 const API_BASE = 'https://api.groq.com/openai/v1';
@@ -956,6 +1286,12 @@ interface GroqOptions {
     model?: string;
 }
 
+/**
+ * Classifies via Groq Cloud. Any failure — a non-OK HTTP status,
+ * malformed JSON syntax, or valid JSON in the wrong shape — is a thrown
+ * error, never a silently-wrong return value, so AIManager's fallback to
+ * NoOpProvider (Task 8) actually triggers on every real failure mode.
+ */
 export class GroqProvider implements AIProvider {
     readonly name = 'groq';
     private readonly apiKey: string;
@@ -990,6 +1326,7 @@ export class GroqProvider implements AIProvider {
 
         const body = await response.json();
         const parsed = JSON.parse(body.choices[0].message.content);
+        validateClassificationShape(parsed);
 
         return {
             ...parsed,
@@ -1024,7 +1361,7 @@ function buildUserPrompt(payload: IntakePayload): string {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/groq.test.ts`
-Expected: `# pass 4`, `# fail 0`
+Expected: `# pass 5`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -1886,7 +2223,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 - [ ] **Step 1: Run the full test suite**
 
 Run: `node --test lib/ai` (Node's test runner recursively discovers `*.test.ts` files under a directory argument — don't rely on shell `**` glob expansion, which isn't reliably enabled across shells)
-Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (8), `ollama.test.ts` (5), `gemini.test.ts` (4), `groq.test.ts` (4), `manager.test.ts` (9) pass — 33 total, 0 failures.
+Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (5), `manager.test.ts` (9) pass — 52 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
 
