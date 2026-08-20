@@ -1,7 +1,7 @@
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
 
 const URGENCY_PATTERN = /\b(urgent|asap|immediately|critical|down|emergency)\b/i;
-const CAREERS_PATTERN = /\b(job|career|resume|cv|hiring|position|apply)\b/i;
+const CAREERS_PATTERN = /\b(career|careers|resume|cv|hiring|job opening|job application|open position|apply for)\b/i;
 const SALES_PATTERN = /\b(price|pricing|demo|quote|purchase|buy|trial)\b/i;
 const SUPPORT_PATTERN = /\b(bug|broken|refund|complaint|error|not working|issue)\b/i;
 

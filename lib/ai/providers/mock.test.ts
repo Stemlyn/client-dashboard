@@ -43,6 +43,14 @@ test('MockProvider: career keywords route to General Communications', async () =
     );
     assert.equal(result.phase, 'General Communications');
     assert.equal(result.category, 'HR/Careers');
+    assert.equal(result.priority, 'Low');
+});
+
+test('MockProvider: careers keywords take priority over sales keywords when both match', async () => {
+    const provider = new MockProvider({ latencyMs: 0 });
+    const result = await provider.classify(payload('I want to apply for this position, and also get a demo of your pricing'));
+    assert.equal(result.phase, 'General Communications');
+    assert.equal(result.category, 'HR/Careers');
 });
 
 test('MockProvider: unmatched content falls back to Support/General Inquiry', async () => {
@@ -50,6 +58,7 @@ test('MockProvider: unmatched content falls back to Support/General Inquiry', as
     const result = await provider.classify(payload('Hello, just checking in'));
     assert.equal(result.phase, 'Support');
     assert.equal(result.category, 'General Inquiry');
+    assert.equal(result.priority, 'Low');
 });
 
 test('MockProvider: urgency keyword forces High priority regardless of phase', async () => {
