@@ -48,6 +48,20 @@ test('buildProvider: "groq" without an api key falls back to NoOpProvider rather
     );
 });
 
+test('buildProvider: "gemini" with a corrupted stored key falls back to NoOpProvider rather than throw', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'gemini', encrypted_api_key: 'not-a-valid-encrypted-string', api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('buildProvider: "groq" with a corrupted stored key falls back to NoOpProvider rather than throw', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'groq', encrypted_api_key: 'not-a-valid-encrypted-string', api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
 test('classifyWithProvider: returns the real provider result on success', async () => {
     const fakeResult: ClassificationResult = {
         phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium', confidence_score: 0.9,

@@ -36,16 +36,26 @@ export function buildProvider(config: AIProviderConfigLike | null): AIProvider {
             });
         case 'gemini':
             if (!config.encrypted_api_key) return new NoOpProvider();
-            return new GeminiProvider({
-                apiKey: decryptSecret(config.encrypted_api_key),
-                model: config.model_name ?? undefined,
-            });
+            try {
+                return new GeminiProvider({
+                    apiKey: decryptSecret(config.encrypted_api_key),
+                    model: config.model_name ?? undefined,
+                });
+            } catch (error) {
+                console.error('Failed to construct GeminiProvider (corrupted stored credential?), falling back to NoOp:', error);
+                return new NoOpProvider();
+            }
         case 'groq':
             if (!config.encrypted_api_key) return new NoOpProvider();
-            return new GroqProvider({
-                apiKey: decryptSecret(config.encrypted_api_key),
-                model: config.model_name ?? undefined,
-            });
+            try {
+                return new GroqProvider({
+                    apiKey: decryptSecret(config.encrypted_api_key),
+                    model: config.model_name ?? undefined,
+                });
+            } catch (error) {
+                console.error('Failed to construct GroqProvider (corrupted stored credential?), falling back to NoOp:', error);
+                return new NoOpProvider();
+            }
         default:
             return new NoOpProvider();
     }
