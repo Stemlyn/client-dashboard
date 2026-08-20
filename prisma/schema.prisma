@@ -23,6 +23,7 @@ model Tenant {
   whatsapp_connections WhatsAppConnection[]
   notifications    Notification[]
   work_item_activities WorkItemActivity[]
+  ai_provider_configs AiProviderConfig[]
 
   @@map("tenants")
 }
@@ -321,6 +322,24 @@ model WhatsAppConnection {
   @@unique([tenant_id, phone_number_id])
   @@index([tenant_id])
   @@map("whatsapp_connections")
+}
+
+model AiProviderConfig {
+  id                String   @id @default(uuid())
+  tenant_id         String
+  provider_name     String   // mock | ollama | gemini | groq | none
+  encrypted_api_key String?
+  api_host          String?
+  model_name        String?
+  is_active         Boolean  @default(false)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, provider_name])
+  @@index([tenant_id])
+  @@map("ai_provider_configs")
 }
 
 model EmailMessage {

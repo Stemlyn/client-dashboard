@@ -41,6 +41,10 @@ const SETTINGS_NAV: SettingsNavGroup[] = [
         ],
     },
     {
+        label: 'AI',
+        items: [{ name: 'AI Provider', href: '/settings/ai' }],
+    },
+    {
         label: 'Notifications',
         items: [{ name: 'Notifications', href: '/settings/notifications' }],
     },

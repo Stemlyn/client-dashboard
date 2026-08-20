@@ -1,0 +1,116 @@
+import { prisma } from '../db.ts';
+import { decryptSecret } from '../crypto.ts';
+import type { AIProvider, IntakePayload, ClassificationResult } from './interfaces.ts';
+import { MockProvider } from './providers/mock.ts';
+import { OllamaProvider } from './providers/ollama.ts';
+import { GeminiProvider } from './providers/gemini.ts';
+import { GroqProvider } from './providers/groq.ts';
+import { NoOpProvider } from './providers/noop.ts';
+
+const CLASSIFY_TIMEOUT_MS = 15_000;
+
+export interface AIProviderConfigLike {
+    provider_name: string;
+    encrypted_api_key: string | null;
+    api_host: string | null;
+    model_name: string | null;
+}
+
+/**
+ * Pure: given a config row (or null, meaning nothing is active for this
+ * tenant), returns the matching provider instance. No I/O — this is the
+ * piece that's actually worth unit testing; the DB fetch around it
+ * (getActiveProvider below) is a thin, untested wrapper, same split as
+ * lib/imap-folder-sync.ts's resolveFolderSyncTargets vs lib/imap-poll.ts.
+ */
+export function buildProvider(config: AIProviderConfigLike | null): AIProvider {
+    if (!config) return new NoOpProvider();
+
+    switch (config.provider_name) {
+        case 'mock':
+            return new MockProvider();
+        case 'ollama':
+            return new OllamaProvider({
+                host: config.api_host ?? undefined,
+                model: config.model_name ?? undefined,
+            });
+        case 'gemini':
+            if (!config.encrypted_api_key) return new NoOpProvider();
+            try {
+                return new GeminiProvider({
+                    apiKey: decryptSecret(config.encrypted_api_key),
+                    model: config.model_name ?? undefined,
+                });
+            } catch (error) {
+                console.error('Failed to construct GeminiProvider (corrupted stored credential?), falling back to NoOp:', error);
+                return new NoOpProvider();
+            }
+        case 'groq':
+            if (!config.encrypted_api_key) return new NoOpProvider();
+            try {
+                return new GroqProvider({
+                    apiKey: decryptSecret(config.encrypted_api_key),
+                    model: config.model_name ?? undefined,
+                });
+            } catch (error) {
+                console.error('Failed to construct GroqProvider (corrupted stored credential?), falling back to NoOp:', error);
+                return new NoOpProvider();
+            }
+        default:
+            return new NoOpProvider();
+    }
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms`)), timeoutMs);
+        promise.then(
+            (value) => { clearTimeout(timer); resolve(value); },
+            (error) => { clearTimeout(timer); reject(error); }
+        );
+    });
+}
+
+/**
+ * Runs classify() with a timeout, and falls back to NoOpProvider's result
+ * — never an unhandled rejection — if the provider throws or doesn't
+ * respond in time. This is the "the system degrades gracefully" guarantee
+ * from the design doc, and every caller goes through it regardless of
+ * which provider is active.
+ */
+export async function classifyWithProvider(
+    provider: AIProvider,
+    payload: IntakePayload,
+    timeoutMs: number = CLASSIFY_TIMEOUT_MS
+): Promise<ClassificationResult> {
+    try {
+        return await withTimeout(provider.classify(payload), timeoutMs);
+    } catch (error) {
+        console.error(`AI provider "${provider.name}" failed, falling back to NoOp:`, error);
+        return new NoOpProvider().classify(payload);
+    }
+}
+
+/**
+ * DB-fetching wrapper — reads fresh on every call, no caching, so a
+ * Settings-page change takes effect on the very next call with no
+ * invalidation logic needed.
+ */
+export async function getActiveProvider(tenantId: string): Promise<AIProvider> {
+    const config = await prisma.aiProviderConfig.findFirst({
+        where: { tenant_id: tenantId, is_active: true },
+    });
+    return buildProvider(config);
+}
+
+/**
+ * Convenience wrapper combining the two pieces above for callers that
+ * just want "classify this for this tenant, safely."
+ */
+export async function classifyWithFallback(
+    tenantId: string,
+    payload: IntakePayload
+): Promise<ClassificationResult> {
+    const provider = await getActiveProvider(tenantId);
+    return classifyWithProvider(provider, payload);
+}

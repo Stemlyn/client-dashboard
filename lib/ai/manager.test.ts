@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildProvider, classifyWithProvider } from './manager.ts';
+import type { AIProvider, IntakePayload, ClassificationResult } from './interfaces.ts';
+
+const payload: IntakePayload = {
+    id: 'x', channel: 'email', sender: { id: 's1' },
+    content: { raw_text: 'test message' },
+    timestamp: new Date().toISOString(),
+};
+
+test('buildProvider: null config returns NoOpProvider', () => {
+    assert.equal(buildProvider(null).name, 'none');
+});
+
+test('buildProvider: unknown provider_name returns NoOpProvider', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'unknown-thing', encrypted_api_key: null, api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('buildProvider: "mock" returns MockProvider', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'mock', encrypted_api_key: null, api_host: null, model_name: null }).name,
+        'mock'
+    );
+});
+
+test('buildProvider: "ollama" returns OllamaProvider', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'ollama', encrypted_api_key: null, api_host: 'http://x:11434', model_name: 'llama3.1:8b' }).name,
+        'ollama'
+    );
+});
+
+test('buildProvider: "gemini" without an api key falls back to NoOpProvider rather than crash', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'gemini', encrypted_api_key: null, api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('buildProvider: "groq" without an api key falls back to NoOpProvider rather than crash', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'groq', encrypted_api_key: null, api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('buildProvider: "gemini" with a corrupted stored key falls back to NoOpProvider rather than throw', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'gemini', encrypted_api_key: 'not-a-valid-encrypted-string', api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('buildProvider: "groq" with a corrupted stored key falls back to NoOpProvider rather than throw', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'groq', encrypted_api_key: 'not-a-valid-encrypted-string', api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('classifyWithProvider: returns the real provider result on success', async () => {
+    const fakeResult: ClassificationResult = {
+        phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium', confidence_score: 0.9,
+        detected_intent: 'purchase_interest', entities: {}, suggested_actions: [],
+        provider_meta: { provider_name: 'fake', latency_ms: 5 },
+    };
+    const fakeProvider: AIProvider = {
+        name: 'fake',
+        classify: async () => fakeResult,
+        healthCheck: async () => true,
+    };
+    const result = await classifyWithProvider(fakeProvider, payload);
+    assert.deepEqual(result, fakeResult);
+});
+
+test('classifyWithProvider: falls back to NoOp result when the provider throws', async () => {
+    const throwingProvider: AIProvider = {
+        name: 'broken',
+        classify: async () => { throw new Error('provider exploded'); },
+        healthCheck: async () => false,
+    };
+    const result = await classifyWithProvider(throwingProvider, payload);
+    assert.equal(result.provider_meta.provider_name, 'none');
+    assert.equal(result.phase, 'General Communications');
+});
+
+test('classifyWithProvider: falls back to NoOp result when the provider exceeds the timeout', async () => {
+    const slowProvider: AIProvider = {
+        name: 'slow',
+        classify: () => new Promise((resolve) => setTimeout(() => resolve({} as ClassificationResult), 200)),
+        healthCheck: async () => true,
+    };
+    const result = await classifyWithProvider(slowProvider, payload, 20);
+    assert.equal(result.provider_meta.provider_name, 'none');
+});
