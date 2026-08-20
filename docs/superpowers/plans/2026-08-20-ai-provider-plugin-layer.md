@@ -2072,20 +2072,17 @@ export default function AiProviderSettingsPage() {
         [configs, newProvider]
     );
 
-    const openAddForm = () => {
-        setNewProvider('mock');
-        setNewApiKey('');
-        setNewHost('');
-        setNewModel('');
-        setAdding(true);
-    };
-
     const handleProviderChange = (value: string) => {
         setNewProvider(value);
         const existing = configs?.find((c) => c.provider_name === value) ?? null;
         setNewHost(existing?.api_host ?? '');
         setNewModel(existing?.model_name ?? '');
         setNewApiKey('');
+    };
+
+    const openAddForm = () => {
+        handleProviderChange('mock');
+        setAdding(true);
     };
 
     const canSave =
