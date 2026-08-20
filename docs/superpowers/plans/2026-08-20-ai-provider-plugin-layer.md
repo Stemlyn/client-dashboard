@@ -307,6 +307,7 @@ test('MockProvider: career keywords route to General Communications', async () =
     );
     assert.equal(result.phase, 'General Communications');
     assert.equal(result.category, 'HR/Careers');
+    assert.equal(result.priority, 'Low');
 });
 
 test('MockProvider: unmatched content falls back to Support/General Inquiry', async () => {
@@ -314,6 +315,16 @@ test('MockProvider: unmatched content falls back to Support/General Inquiry', as
     const result = await provider.classify(payload('Hello, just checking in'));
     assert.equal(result.phase, 'Support');
     assert.equal(result.category, 'General Inquiry');
+    assert.equal(result.priority, 'Low');
+});
+
+test('MockProvider: careers keywords take priority over sales keywords when both match', async () => {
+    const provider = new MockProvider({ latencyMs: 0 });
+    const result = await provider.classify(
+        payload('I want to apply for this position, and also get a demo of your pricing')
+    );
+    assert.equal(result.phase, 'General Communications');
+    assert.equal(result.category, 'HR/Careers');
 });
 
 test('MockProvider: urgency keyword forces High priority regardless of phase', async () => {
@@ -351,7 +362,11 @@ Expected: FAIL — `Cannot find module './mock.ts'`
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
 
 const URGENCY_PATTERN = /\b(urgent|asap|immediately|critical|down|emergency)\b/i;
-const CAREERS_PATTERN = /\b(job|career|resume|cv|hiring|position|apply)\b/i;
+// Deliberately NOT bare "job"/"position"/"apply" — those are common enough
+// words in ordinary Sales/Support text ("apply this discount", "print job
+// failed", "your position on refunds") that, checked first in branch order,
+// they'd misroute unrelated messages into Careers. Multi-word phrases only.
+const CAREERS_PATTERN = /\b(career|careers|resume|cv|hiring|job opening|job application|open position|apply for)\b/i;
 const SALES_PATTERN = /\b(price|pricing|demo|quote|purchase|buy|trial)\b/i;
 const SUPPORT_PATTERN = /\b(bug|broken|refund|complaint|error|not working|issue)\b/i;
 
@@ -448,7 +463,7 @@ export class MockProvider implements AIProvider {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/mock.test.ts`
-Expected: `# pass 8`, `# fail 0`
+Expected: `# pass 9`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
