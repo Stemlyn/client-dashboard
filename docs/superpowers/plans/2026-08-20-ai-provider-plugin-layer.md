@@ -781,7 +781,7 @@ test('validateClassificationShape: throws on suggested_actions not being an arra
 Wire it into `lib/ai/providers/ollama.ts` — add the import and call `validateClassificationShape(parsed)` right after `JSON.parse`, before building the return value:
 
 ```ts
-import { validateClassificationShape } from './validate-classification';
+import { validateClassificationShape } from './validate-classification.ts';
 // ... (rest of imports/constants unchanged)
 
     async classify(payload: IntakePayload): Promise<ClassificationResult> {
@@ -1010,7 +1010,7 @@ Expected: FAIL — `Cannot find module './gemini.ts'`
 ```ts
 // lib/ai/providers/gemini.ts
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
-import { validateClassificationShape } from './validate-classification';
+import { validateClassificationShape } from './validate-classification.ts';
 
 const DEFAULT_MODEL = 'gemini-1.5-flash';
 
@@ -1225,7 +1225,7 @@ Expected: FAIL — `Cannot find module './groq.ts'`
 ```ts
 // lib/ai/providers/groq.ts
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
-import { validateClassificationShape } from './validate-classification';
+import { validateClassificationShape } from './validate-classification.ts';
 
 const DEFAULT_MODEL = 'llama-3.1-8b-instant';
 const API_BASE = 'https://api.groq.com/openai/v1';
