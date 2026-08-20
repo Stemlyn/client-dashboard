@@ -66,6 +66,11 @@ export async function ingestInboundEmail(tenantId: string, params: IngestEmailPa
                 assigned_user_id: assignedUserId,
                 sla_deadline: slaDeadline,
                 current_state: 'queued',
+                // Explicit, not omitted: the column's own DB default is
+                // 'ai', which would mislabel every ticket as AI-handled
+                // the instant it's created, before anyone or anything has
+                // actually responded. Nothing has handled this yet.
+                handled_by: null,
             },
         });
     });

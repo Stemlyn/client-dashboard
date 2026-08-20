@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     XAxis,
     YAxis,
@@ -14,10 +14,10 @@ import {
     Cell
 } from 'recharts';
 import { Activity, Zap, ShieldAlert, Mail } from 'lucide-react';
-import { MetricCard } from '@/components/ui/dashboard-components';
+import { MetricCard, cn } from '@/components/ui/dashboard-components';
 import { useEmails } from '@/hooks/useEmails';
 import { useEscalations } from '@/hooks/useEscalations';
-import { useDashboardMetrics } from '@/hooks/useDashboardMetrics';
+import { useDashboardMetrics, type DashboardRange, type DashboardRangePreset } from '@/hooks/useDashboardMetrics';
 
 interface MailDataItem {
     current_state: string;
@@ -25,18 +25,45 @@ interface MailDataItem {
     created_at: string;
 }
 
-// value/type pairs for the trend badges below the four metric tiles — every
-// number here comes from /api/dashboard/metrics, computed from real
-// EmailEvent rows (see that route for how). No hardcoded placeholders.
+const RANGE_PRESETS: { value: DashboardRangePreset; label: string }[] = [
+    { value: 'day', label: 'Day' },
+    { value: 'week', label: 'Week' },
+    { value: 'month', label: 'Month' },
+    { value: 'year', label: 'Year' },
+];
+
+const RANGE_MS: Record<DashboardRangePreset, number> = {
+    day: 24 * 60 * 60 * 1000,
+    week: 7 * 24 * 60 * 60 * 1000,
+    month: 30 * 24 * 60 * 60 * 1000,
+    year: 365 * 24 * 60 * 60 * 1000,
+};
+
+// Mirrors the server's window resolution (app/api/dashboard/metrics) so the
+// pie chart and KPI tiles agree on exactly which events fall inside the
+// selected range — one definition, read on both sides of the fetch.
+function resolveClientWindow(range: DashboardRange, now: Date): { start: Date; end: Date } {
+    if (typeof range === 'string') {
+        return { start: new Date(now.getTime() - RANGE_MS[range]), end: now };
+    }
+    return { start: new Date(range.from), end: new Date(range.to) };
+}
+
+function rangeLabel(range: DashboardRange): string {
+    if (typeof range === 'string') return { day: 'prior day', week: 'prior week', month: 'prior month', year: 'prior year' }[range];
+    return 'prior period';
+}
+
 function formatTrend(
     delta: number | null,
+    range: DashboardRange,
     { unit = '%', decimals = 1, higherIsBetter = true }: { unit?: string; decimals?: number; higherIsBetter?: boolean } = {}
 ): { text: string; type: 'positive' | 'negative' | 'neutral' } {
     if (delta === null || Number.isNaN(delta)) return { text: 'No prior data', type: 'neutral' };
-    if (Math.abs(delta) < 0.05) return { text: 'Flat vs last week', type: 'neutral' };
+    if (Math.abs(delta) < 0.05) return { text: `Flat vs ${rangeLabel(range)}`, type: 'neutral' };
     const sign = delta > 0 ? '+' : '';
     const good = higherIsBetter ? delta > 0 : delta < 0;
-    return { text: `${sign}${delta.toFixed(decimals)}${unit} vs last week`, type: good ? 'positive' : 'negative' };
+    return { text: `${sign}${delta.toFixed(decimals)}${unit} vs ${rangeLabel(range)}`, type: good ? 'positive' : 'negative' };
 }
 
 function formatMinutes(minutes: number | null): string {
@@ -45,40 +72,128 @@ function formatMinutes(minutes: number | null): string {
     return `${(minutes / 60).toFixed(1)}h`;
 }
 
-function formatResponseTrend(deltaMinutes: number | null): { text: string; type: 'positive' | 'negative' | 'neutral' } {
+function formatResponseTrend(
+    deltaMinutes: number | null,
+    range: DashboardRange
+): { text: string; type: 'positive' | 'negative' | 'neutral' } {
     if (deltaMinutes === null || Number.isNaN(deltaMinutes)) return { text: 'No prior data', type: 'neutral' };
-    if (Math.abs(deltaMinutes) < 1) return { text: 'Flat vs last week', type: 'neutral' };
+    if (Math.abs(deltaMinutes) < 1) return { text: `Flat vs ${rangeLabel(range)}`, type: 'neutral' };
     const sign = deltaMinutes > 0 ? '+' : '-';
     return {
-        text: `${sign}${formatMinutes(Math.abs(deltaMinutes))} vs last week`,
+        text: `${sign}${formatMinutes(Math.abs(deltaMinutes))} vs ${rangeLabel(range)}`,
         type: deltaMinutes < 0 ? 'positive' : 'negative',
     };
 }
 
+function RangeFilter({ range, onChange }: { range: DashboardRange; onChange: (range: DashboardRange) => void }) {
+    const isCustom = typeof range !== 'string';
+    const [customFrom, setCustomFrom] = useState(() => (isCustom ? range.from.slice(0, 10) : ''));
+    const [customTo, setCustomTo] = useState(() => (isCustom ? range.to.slice(0, 10) : ''));
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900/50 p-1">
+                {RANGE_PRESETS.map((preset) => (
+                    <button
+                        key={preset.value}
+                        onClick={() => onChange(preset.value)}
+                        className={cn(
+                            'px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-150',
+                            range === preset.value
+                                ? 'bg-zinc-100 text-zinc-900'
+                                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+                        )}
+                    >
+                        {preset.label}
+                    </button>
+                ))}
+                <button
+                    onClick={() => {
+                        if (!isCustom) {
+                            const today = new Date().toISOString().slice(0, 10);
+                            const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+                            setCustomFrom(weekAgo);
+                            setCustomTo(today);
+                            onChange({ preset: 'custom', from: weekAgo, to: today });
+                        }
+                    }}
+                    className={cn(
+                        'px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-150',
+                        isCustom ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+                    )}
+                >
+                    Custom
+                </button>
+            </div>
+            {isCustom && (
+                <div className="flex items-center gap-2">
+                    <input
+                        type="date"
+                        value={customFrom}
+                        max={customTo || undefined}
+                        onChange={(e) => {
+                            setCustomFrom(e.target.value);
+                            if (e.target.value && customTo) onChange({ preset: 'custom', from: e.target.value, to: customTo });
+                        }}
+                        className="px-2 py-1.5 rounded-md text-xs bg-zinc-900/50 border border-zinc-800 text-zinc-200"
+                    />
+                    <span className="text-xs text-zinc-500">to</span>
+                    <input
+                        type="date"
+                        value={customTo}
+                        min={customFrom || undefined}
+                        max={new Date().toISOString().slice(0, 10)}
+                        onChange={(e) => {
+                            setCustomTo(e.target.value);
+                            if (customFrom && e.target.value) onChange({ preset: 'custom', from: customFrom, to: e.target.value });
+                        }}
+                        className="px-2 py-1.5 rounded-md text-xs bg-zinc-900/50 border border-zinc-800 text-zinc-200"
+                    />
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function UnifiedDashboard() {
+    const [range, setRange] = useState<DashboardRange>('week');
+
     // Derived state from React Query
     const { data: emailsData, isLoading: emailsLoading } = useEmails();
     const { isLoading: escalationsLoading } = useEscalations();
-    const { data: metricsData, isLoading: metricsLoading } = useDashboardMetrics();
+    const { data: metricsData, isLoading: metricsLoading } = useDashboardMetrics(range);
     const metrics = metricsData?.data;
 
     const mailData: MailDataItem[] = useMemo(() => emailsData?.data || [], [emailsData]);
 
+    // Filtered to the selected range so the pie/breakdown agree with the
+    // KPI tiles above — same window definition as the server (resolveClientWindow).
+    const rangedMailData = useMemo(() => {
+        const { start, end } = resolveClientWindow(range, new Date());
+        return mailData.filter((item) => {
+            const t = new Date(item.created_at);
+            return t >= start && t <= end;
+        });
+    }, [mailData, range]);
+
     const stats = useMemo(() => {
-        const aiCount = mailData.filter((item) => item.handled_by === 'ai').length;
-        const total = mailData.length;
-        const automationRate = total > 0 ? (aiCount / total) * 100 : 0;
-        return { total, aiCount, automationRate };
-    }, [mailData]);
+        const aiCount = rangedMailData.filter((item) => item.handled_by === 'ai').length;
+        const humanCount = rangedMailData.filter((item) => item.handled_by === 'human').length;
+        const total = rangedMailData.length;
+        return { total, aiCount, humanCount, unhandledCount: total - aiCount - humanCount };
+    }, [rangedMailData]);
 
     const isLoading = emailsLoading || escalationsLoading;
-    const volumeTrend = formatTrend(metrics?.volumeTrendPct ?? null);
-    const automationTrend = formatTrend(metrics?.automationRateTrendPts ?? null, { unit: 'pt' });
-    const responseTrend = formatResponseTrend(metrics?.avgResponseTrendMinutes ?? null);
+    const volumeTrend = formatTrend(metrics?.volumeTrendPct ?? null, range);
+    const automationTrend = formatTrend(metrics?.automationRateTrendPts ?? null, range, { unit: 'pt' });
+    const responseTrend = formatResponseTrend(metrics?.avgResponseTrendMinutes ?? null, range);
     const riskTrendType: 'positive' | 'negative' | 'neutral' =
         !metrics || metrics.riskLevel === 'None' || metrics.riskLevel === 'Low' ? 'neutral' : 'negative';
 
-    // Calculate volume trends from real data (Last 7 days)
+    // Always the trailing 7 real days regardless of the range filter above —
+    // this chart is explicitly labeled as a fixed rolling window, not a
+    // view into the selected range (which can span a year and wouldn't fit
+    // a daily x-axis meaningfully without separate bucketing logic).
     const dynamicVolumeData = React.useMemo(() => {
         const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         const last7Days = [];
@@ -121,8 +236,9 @@ export default function UnifiedDashboard() {
 
     const automationData = [
         { name: 'AI Handled', value: stats.aiCount, color: '#10b981' },
-        { name: 'Human Handled', value: stats.total - stats.aiCount, color: '#fafafa' },
-    ];
+        { name: 'Human Handled', value: stats.humanCount, color: '#fafafa' },
+        { name: 'Not Yet Handled', value: stats.unhandledCount, color: '#3f3f46' },
+    ].filter((item) => item.value > 0);
 
     if (isLoading) {
         return (
@@ -135,18 +251,26 @@ export default function UnifiedDashboard() {
     // ADMIN DASHBOARD VIEW (default)
     return (
         <div className="flex flex-col gap-8">
+            <div className="flex items-center justify-between">
+                <div>
+                    <h2 className="text-lg font-bold tracking-tight">Overview</h2>
+                    <p className="text-sm text-zinc-500">Live, updates automatically — no reload needed.</p>
+                </div>
+                <RangeFilter range={range} onChange={setRange} />
+            </div>
+
             {/* Metrics Row */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <MetricCard
                     title="AI Automation Rate"
-                    value={`${stats.automationRate.toFixed(1)}%`}
+                    value={metricsLoading ? '—' : `${(metrics?.automationRate ?? 0).toFixed(1)}%`}
                     trend={metricsLoading ? 'Loading…' : automationTrend.text}
                     trendType={metricsLoading ? 'neutral' : automationTrend.type}
                     icon={Zap}
                 />
                 <MetricCard
                     title="Total Event Volume"
-                    value={stats.total.toLocaleString()}
+                    value={metricsLoading ? '—' : (metrics?.totalVolume ?? 0).toLocaleString()}
                     trend={metricsLoading ? 'Loading…' : volumeTrend.text}
                     trendType={metricsLoading ? 'neutral' : volumeTrend.type}
                     icon={Mail}
@@ -247,33 +371,41 @@ export default function UnifiedDashboard() {
                 <div className="card-gradient glass p-8 rounded-2xl border border-zinc-800/50 flex flex-col items-center">
                     <div className="w-full mb-8">
                         <h3 className="text-lg font-bold tracking-tight">Automation Rate</h3>
-                        <p className="text-sm text-zinc-500">AI vs Human distribution</p>
+                        <p className="text-sm text-zinc-500">AI vs Human distribution, selected range</p>
                     </div>
                     <div className="h-[250px] w-full relative">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                                <Pie
-                                    data={automationData}
-                                    cx="50%"
-                                    cy="50%"
-                                    innerRadius={60}
-                                    outerRadius={80}
-                                    paddingAngle={5}
-                                    dataKey="value"
-                                >
-                                    {automationData.map((entry, index) => (
-                                        <Cell key={`cell-${index}`} fill={entry.color} />
-                                    ))}
-                                </Pie>
-                                <Tooltip
-                                    contentStyle={{ backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '8px' }}
-                                />
-                            </PieChart>
-                        </ResponsiveContainer>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                            <span className="text-3xl font-bold">{stats.automationRate.toFixed(0)}%</span>
-                            <span className="text-[10px] uppercase tracking-widest text-zinc-500 font-bold">AI Rate</span>
-                        </div>
+                        {automationData.length === 0 ? (
+                            <div className="h-full w-full flex items-center justify-center text-sm text-zinc-500">
+                                No events in this range
+                            </div>
+                        ) : (
+                            <>
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <PieChart>
+                                        <Pie
+                                            data={automationData}
+                                            cx="50%"
+                                            cy="50%"
+                                            innerRadius={60}
+                                            outerRadius={80}
+                                            paddingAngle={5}
+                                            dataKey="value"
+                                        >
+                                            {automationData.map((entry, index) => (
+                                                <Cell key={`cell-${index}`} fill={entry.color} />
+                                            ))}
+                                        </Pie>
+                                        <Tooltip
+                                            contentStyle={{ backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '8px' }}
+                                        />
+                                    </PieChart>
+                                </ResponsiveContainer>
+                                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                    <span className="text-3xl font-bold">{(metrics?.automationRate ?? 0).toFixed(0)}%</span>
+                                    <span className="text-[10px] uppercase tracking-widest text-zinc-500 font-bold">AI Rate</span>
+                                </div>
+                            </>
+                        )}
                     </div>
                     <div className="w-full mt-4 space-y-2">
                         {automationData.map((item) => (

@@ -124,6 +124,12 @@ model EmailEvent {
   current_state        String    @default("queued")
   intent               String?
   priority             String?   @default("medium")
+  // The DB-level default below is legacy and no longer relied on — every
+  // write path now sets this explicitly (null at creation in
+  // lib/ingest-email.ts, 'human' on a real sent reply in
+  // app/api/work-items/[id]/messages/route.ts). Left as 'ai' rather than
+  // migrated to avoid an unrelated SQLite table-rewrite on a schema with
+  // known migration drift; it's dead weight, not a live behavior.
   handled_by           String?   @default("ai")
   assigned_user_id     String?
   subject              String?

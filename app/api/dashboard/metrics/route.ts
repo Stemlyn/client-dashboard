@@ -24,14 +24,62 @@ const EVENT_SELECT = {
     messages: { select: { direction: true, sent_at: true } },
 } as const;
 
+const RANGE_MS: Record<string, number> = {
+    day: 24 * 60 * 60 * 1000,
+    week: 7 * 24 * 60 * 60 * 1000,
+    month: 30 * 24 * 60 * 60 * 1000,
+    year: 365 * 24 * 60 * 60 * 1000,
+};
+
+/**
+ * Resolves the current/previous comparison windows for a requested range.
+ * `custom` takes explicit `from`/`to` params and compares against an
+ * equal-length window immediately before `from` — every other range is a
+ * fixed-length trailing window compared against the one before it.
+ */
+function resolveWindow(searchParams: URLSearchParams, now: Date) {
+    const range = searchParams.get('range') ?? 'week';
+
+    if (range === 'custom') {
+        const fromParam = searchParams.get('from');
+        const toParam = searchParams.get('to');
+        const currentEnd = toParam ? new Date(toParam) : now;
+        const currentStart = fromParam ? new Date(fromParam) : new Date(now.getTime() - RANGE_MS.week);
+        const windowMs = Math.max(currentEnd.getTime() - currentStart.getTime(), 60_000);
+        return {
+            range: 'custom' as const,
+            currentStart,
+            currentEnd,
+            previousStart: new Date(currentStart.getTime() - windowMs),
+            previousEnd: currentStart,
+        };
+    }
+
+    const windowMs = RANGE_MS[range] ?? RANGE_MS.week;
+    const currentStart = new Date(now.getTime() - windowMs);
+    return {
+        range: range in RANGE_MS ? range : 'week',
+        currentStart,
+        currentEnd: now,
+        previousStart: new Date(currentStart.getTime() - windowMs),
+        previousEnd: currentStart,
+    };
+}
+
 function percentChange(current: number, previous: number): number | null {
     if (previous === 0) return current > 0 ? null : 0;
     return ((current - previous) / previous) * 100;
 }
 
+// Rate is of tickets actually responded to, not of the whole window's
+// volume — an unhandled ticket hasn't been AI- or human-handled yet, and
+// counting it as "not automated" would silently drag this toward 0% as
+// backlog grows, without AI's real share of completed work changing.
 function automationRatePercent(events: { handled_by: string | null }[]): number {
-    if (events.length === 0) return 0;
-    return (events.filter((e) => e.handled_by === 'ai').length / events.length) * 100;
+    const aiCount = events.filter((e) => e.handled_by === 'ai').length;
+    const humanCount = events.filter((e) => e.handled_by === 'human').length;
+    const responded = aiCount + humanCount;
+    return responded > 0 ? (aiCount / responded) * 100 : 0;
 }
 
 function avgResponseMinutes(events: RawEmailEventForAdapter[]): number | null {
@@ -44,27 +92,31 @@ function avgResponseMinutes(events: RawEmailEventForAdapter[]): number | null {
 }
 
 /**
- * GET /api/dashboard/metrics
+ * GET /api/dashboard/metrics?range=day|week|month|year|custom&from=&to=
  *
  * Every number here is computed from real EmailEvent rows — no
- * placeholders. Volume and automation rate compare the last 7 days
- * against the 7 days before that. Risk and response time reuse
- * toWorkItemSummary()'s existing SLA/at-risk computation (lib/work-item-adapter.ts)
- * instead of re-deriving a second definition of "at risk" or "responded".
+ * placeholders. Volume, automation rate, and response time compare the
+ * requested window against an equal-length window immediately before it.
+ * Risk always reflects the current open backlog regardless of range — an
+ * old breached ticket is a risk today no matter what window you're
+ * browsing. Risk and response time reuse toWorkItemSummary()'s existing
+ * SLA/at-risk computation (lib/work-item-adapter.ts) instead of
+ * re-deriving a second definition of "at risk" or "responded".
  */
-export async function GET() {
+export async function GET(request: Request) {
     try {
         const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const { searchParams } = new URL(request.url);
         const now = new Date();
-        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+        const { range, currentStart, currentEnd, previousStart, previousEnd } = resolveWindow(searchParams, now);
 
-        // Two-week window for trend comparisons, plus every still-open
-        // ticket regardless of age — risk should reflect the real current
-        // backlog, not just tickets that happen to be recent.
-        const [recentEvents, openEvents] = await Promise.all([
+        const [currentWindow, previousWindow, openEvents] = await Promise.all([
             prisma.emailEvent.findMany({
-                where: { tenant_id: tenantId, created_at: { gte: fourteenDaysAgo } },
+                where: { tenant_id: tenantId, created_at: { gte: currentStart, lt: currentEnd } },
+                select: EVENT_SELECT,
+            }),
+            prisma.emailEvent.findMany({
+                where: { tenant_id: tenantId, created_at: { gte: previousStart, lt: previousEnd } },
                 select: EVENT_SELECT,
             }),
             prisma.emailEvent.findMany({
@@ -72,9 +124,6 @@ export async function GET() {
                 select: EVENT_SELECT,
             }),
         ]);
-
-        const currentWindow = recentEvents.filter((e) => e.created_at >= sevenDaysAgo);
-        const previousWindow = recentEvents.filter((e) => e.created_at < sevenDaysAgo);
 
         const automationRateNow = automationRatePercent(currentWindow);
         const automationRateTrendPts = automationRateNow - automationRatePercent(previousWindow);
@@ -90,6 +139,9 @@ export async function GET() {
 
         return Response.json({
             data: {
+                range,
+                windowStart: currentStart.toISOString(),
+                windowEnd: currentEnd.toISOString(),
                 totalVolume: currentWindow.length,
                 volumeTrendPct: percentChange(currentWindow.length, previousWindow.length),
                 automationRate: automationRateNow,

@@ -117,11 +117,14 @@ export async function POST(
         // A real response just went out — move the work item into
         // "responded" so the SLA outcome freezes at this moment instead of
         // continuing to compare against the wall clock. Resolution
-        // ('handled') outranks this; don't reopen a closed item.
+        // ('handled') outranks this; don't reopen a closed item. This route
+        // is the only place a reply actually gets sent, and it's always a
+        // human composing it here — there's no AI auto-send pipeline wired
+        // up yet — so a successful send is unambiguously human-handled.
         if (direction === 'OUTBOUND' && sendResult?.sent && event.current_state !== 'handled') {
             await prisma.emailEvent.update({
                 where: { id },
-                data: { current_state: 'responded' },
+                data: { current_state: 'responded', handled_by: 'human' },
             });
             await recordActivity({
                 tenantId,
