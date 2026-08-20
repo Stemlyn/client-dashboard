@@ -1230,6 +1230,23 @@ test('GroqProvider: healthCheck returns false on network error instead of throwi
     assert.equal(await provider.healthCheck(), false);
 });
 
+test('GroqProvider: healthCheck hits the models endpoint with a bearer token', async (t) => {
+    const originalFetch = global.fetch;
+    let capturedUrl: string | undefined;
+    let capturedHeaders: any;
+    global.fetch = (async (url: string, init: any) => {
+        capturedUrl = url;
+        capturedHeaders = init.headers;
+        return { ok: true };
+    }) as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GroqProvider({ apiKey: 'test-key' });
+    assert.equal(await provider.healthCheck(), true);
+    assert.equal(capturedUrl, 'https://api.groq.com/openai/v1/models');
+    assert.equal(capturedHeaders.Authorization, 'Bearer test-key');
+});
+
 test('GroqProvider: name is "groq"', () => {
     assert.equal(new GroqProvider({ apiKey: 'test-key' }).name, 'groq');
 });
@@ -1247,9 +1264,23 @@ test('GroqProvider: throws when the model returns syntactically valid but wrong-
     const provider = new GroqProvider({ apiKey: 'test-key' });
     await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
 });
+
+test('GroqProvider: throws when the model response content is malformed JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({
+            choices: [{ message: { content: '{not valid json' } }],
+        }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GroqProvider({ apiKey: 'test-key' });
+    await assert.rejects(() => provider.classify(payload));
+});
 ```
 
-(5 tests total, not 4 — the plan text below reflects the corrected count. Same gap as Task 5/6: `response_format: {type:'json_object'}` only guarantees valid JSON syntax, not the right shape.)
+(7 tests total, not 4. Two gaps closed proactively, matching what review rounds found for Ollama/Gemini: `response_format: {type:'json_object'}` only guarantees valid JSON syntax, not the right shape (wrong-shape + malformed-syntax tests); and healthCheck's request construction wasn't otherwise verified (URL + auth header test). Groq's `healthCheck()` already used the free `/models` metadata endpoint from the start — no billed-inference issue like Gemini's needed fixing here.)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -1361,7 +1392,7 @@ function buildUserPrompt(payload: IntakePayload): string {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/groq.test.ts`
-Expected: `# pass 5`, `# fail 0`
+Expected: `# pass 7`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -2223,7 +2254,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 - [ ] **Step 1: Run the full test suite**
 
 Run: `find lib/ai -name "*.test.ts" | xargs node --test` (a bare directory argument does NOT trigger recursive discovery on this Node version — it's treated as a literal module path and fails with `MODULE_NOT_FOUND`; `find | xargs` is the pattern already used successfully by every implementer subagent in this plan for their own multi-file verification. Shell `**` glob expansion is unreliable across shells, so don't use that either.)
-Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (5), `manager.test.ts` (9) pass — 52 total, 0 failures.
+Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (7), `manager.test.ts` (9) pass — 54 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
 
