@@ -710,10 +710,10 @@ export function validateClassificationShape(
     if (typeof obj.detected_intent !== 'string') {
         throw new Error('Model response has invalid or missing "detected_intent"');
     }
-    if (typeof obj.entities !== 'object' || obj.entities === null) {
+    if (typeof obj.entities !== 'object' || obj.entities === null || Array.isArray(obj.entities)) {
         throw new Error('Model response has invalid or missing "entities"');
     }
-    if (!Array.isArray(obj.suggested_actions)) {
+    if (!Array.isArray(obj.suggested_actions) || !obj.suggested_actions.every((a) => typeof a === 'string')) {
         throw new Error('Model response has invalid or missing "suggested_actions"');
     }
 }
@@ -773,8 +773,16 @@ test('validateClassificationShape: throws on entities not being an object', () =
     assert.throws(() => validateClassificationShape({ ...validObject(), entities: 'none' }), /invalid or missing "entities"/);
 });
 
+test('validateClassificationShape: throws on entities being an array instead of an object', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), entities: [] }), /invalid or missing "entities"/);
+});
+
 test('validateClassificationShape: throws on suggested_actions not being an array', () => {
     assert.throws(() => validateClassificationShape({ ...validObject(), suggested_actions: 'do something' }), /invalid or missing "suggested_actions"/);
+});
+
+test('validateClassificationShape: throws on suggested_actions containing non-string elements', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), suggested_actions: [1, 2, 3] }), /invalid or missing "suggested_actions"/);
 });
 ```
 
@@ -894,7 +902,7 @@ test('OllamaProvider: throws when the model returns syntactically valid but wron
 (This replaces the earlier, simpler happy-path test and adds two new tests — `lib/ai/providers/ollama.test.ts` now has 7 tests total, not 5.)
 
 Run: `node --test lib/ai/providers/ollama.test.ts lib/ai/providers/validate-classification.test.ts`
-Expected: `# pass 17` (7 in ollama.test.ts + 10 in validate-classification.test.ts), `# fail 0`
+Expected: `# pass 19` (7 in ollama.test.ts + 12 in validate-classification.test.ts), `# fail 0`
 
 Run `npx tsc --noEmit` — expected clean.
 
@@ -2187,7 +2195,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 - [ ] **Step 1: Run the full test suite**
 
 Run: `node --test lib/ai` (Node's test runner recursively discovers `*.test.ts` files under a directory argument — don't rely on shell `**` glob expansion, which isn't reliably enabled across shells)
-Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (10), `ollama.test.ts` (7), `gemini.test.ts` (6), `groq.test.ts` (5), `manager.test.ts` (9) pass — 49 total, 0 failures.
+Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (6), `groq.test.ts` (5), `manager.test.ts` (9) pass — 51 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
 
