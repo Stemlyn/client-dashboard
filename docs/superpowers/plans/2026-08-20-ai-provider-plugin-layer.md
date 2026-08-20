@@ -1463,6 +1463,20 @@ test('buildProvider: "groq" without an api key falls back to NoOpProvider rather
     );
 });
 
+test('buildProvider: "gemini" with a corrupted stored key falls back to NoOpProvider rather than throw', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'gemini', encrypted_api_key: 'not-a-valid-encrypted-string', api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
+test('buildProvider: "groq" with a corrupted stored key falls back to NoOpProvider rather than throw', () => {
+    assert.equal(
+        buildProvider({ provider_name: 'groq', encrypted_api_key: 'not-a-valid-encrypted-string', api_host: null, model_name: null }).name,
+        'none'
+    );
+});
+
 test('classifyWithProvider: returns the real provider result on success', async () => {
     const fakeResult: ClassificationResult = {
         phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium', confidence_score: 0.9,
@@ -1547,16 +1561,26 @@ export function buildProvider(config: AIProviderConfigLike | null): AIProvider {
             });
         case 'gemini':
             if (!config.encrypted_api_key) return new NoOpProvider();
-            return new GeminiProvider({
-                apiKey: decryptSecret(config.encrypted_api_key),
-                model: config.model_name ?? undefined,
-            });
+            try {
+                return new GeminiProvider({
+                    apiKey: decryptSecret(config.encrypted_api_key),
+                    model: config.model_name ?? undefined,
+                });
+            } catch (error) {
+                console.error('Failed to construct GeminiProvider (corrupted stored credential?), falling back to NoOp:', error);
+                return new NoOpProvider();
+            }
         case 'groq':
             if (!config.encrypted_api_key) return new NoOpProvider();
-            return new GroqProvider({
-                apiKey: decryptSecret(config.encrypted_api_key),
-                model: config.model_name ?? undefined,
-            });
+            try {
+                return new GroqProvider({
+                    apiKey: decryptSecret(config.encrypted_api_key),
+                    model: config.model_name ?? undefined,
+                });
+            } catch (error) {
+                console.error('Failed to construct GroqProvider (corrupted stored credential?), falling back to NoOp:', error);
+                return new NoOpProvider();
+            }
         default:
             return new NoOpProvider();
     }
@@ -1620,7 +1644,7 @@ export async function classifyWithFallback(
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/manager.test.ts`
-Expected: `# pass 9`, `# fail 0`
+Expected: `# pass 11`, `# fail 0`
 
 - [ ] **Step 5: Typecheck and commit**
 
@@ -2254,7 +2278,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 - [ ] **Step 1: Run the full test suite**
 
 Run: `find lib/ai -name "*.test.ts" | xargs node --test` (a bare directory argument does NOT trigger recursive discovery on this Node version — it's treated as a literal module path and fails with `MODULE_NOT_FOUND`; `find | xargs` is the pattern already used successfully by every implementer subagent in this plan for their own multi-file verification. Shell `**` glob expansion is unreliable across shells, so don't use that either.)
-Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (7), `manager.test.ts` (9) pass — 54 total, 0 failures.
+Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (7), `manager.test.ts` (11) pass — 56 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
 
