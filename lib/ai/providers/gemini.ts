@@ -73,12 +73,13 @@ export class GeminiProvider implements AIProvider {
 
     async healthCheck(): Promise<boolean> {
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`;
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }] }),
-            });
+            // A model-metadata GET, not generateContent — this must not
+            // invoke real inference, since a periodic health check that
+            // bills for a live model call every time it runs is a real
+            // cost trap. Ollama's /api/tags and Groq's /models are both
+            // free metadata endpoints; this is the equivalent for Gemini.
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}?key=${this.apiKey}`;
+            const response = await fetch(url);
             return response.ok;
         } catch {
             return false;

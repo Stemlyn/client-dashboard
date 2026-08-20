@@ -62,6 +62,19 @@ test('GeminiProvider: healthCheck returns false on network error instead of thro
     assert.equal(await provider.healthCheck(), false);
 });
 
+test('GeminiProvider: healthCheck hits the model metadata endpoint, not generateContent', async (t) => {
+    const originalFetch = global.fetch;
+    let capturedUrl: string | undefined;
+    global.fetch = (async (url: string) => { capturedUrl = url; return { ok: true }; }) as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key', model: 'gemini-1.5-flash' });
+    assert.equal(await provider.healthCheck(), true);
+    assert.ok(capturedUrl?.includes('gemini-1.5-flash'));
+    assert.ok(capturedUrl?.includes('key=test-key'));
+    assert.ok(!capturedUrl?.includes(':generateContent'));
+});
+
 test('GeminiProvider: name is "gemini"', () => {
     assert.equal(new GeminiProvider({ apiKey: 'test-key' }).name, 'gemini');
 });
@@ -78,4 +91,18 @@ test('GeminiProvider: throws when the model returns syntactically valid but wron
 
     const provider = new GeminiProvider({ apiKey: 'test-key' });
     await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
+});
+
+test('GeminiProvider: throws when the model response text is malformed JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({
+            candidates: [{ content: { parts: [{ text: '{not valid json' }] } }],
+        }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key' });
+    await assert.rejects(() => provider.classify(payload));
 });
