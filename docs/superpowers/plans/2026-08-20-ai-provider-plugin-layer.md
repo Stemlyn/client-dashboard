@@ -1006,7 +1006,7 @@ test('GeminiProvider: throws when the model returns syntactically valid but wron
 });
 ```
 
-(6 tests total, not 4 — the plan text below reflects the corrected count. This mirrors the same gap found and fixed in Task 5's Step 6 for `OllamaProvider`: `responseMimeType: 'application/json'` only guarantees valid JSON syntax, not the right shape.)
+(5 tests total, not 4 — the plan text below reflects the corrected count. This mirrors the same gap found and fixed in Task 5's Step 6 for `OllamaProvider`: `responseMimeType: 'application/json'` only guarantees valid JSON syntax, not the right shape.)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -1116,7 +1116,7 @@ function buildUserPrompt(payload: IntakePayload): string {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/gemini.test.ts`
-Expected: `# pass 6`, `# fail 0`
+Expected: `# pass 5`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -2195,7 +2195,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 - [ ] **Step 1: Run the full test suite**
 
 Run: `node --test lib/ai` (Node's test runner recursively discovers `*.test.ts` files under a directory argument — don't rely on shell `**` glob expansion, which isn't reliably enabled across shells)
-Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (6), `groq.test.ts` (5), `manager.test.ts` (9) pass — 51 total, 0 failures.
+Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (5), `groq.test.ts` (5), `manager.test.ts` (9) pass — 50 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
 
