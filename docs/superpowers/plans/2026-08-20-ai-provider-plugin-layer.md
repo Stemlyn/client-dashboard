@@ -987,6 +987,19 @@ test('GeminiProvider: healthCheck returns false on network error instead of thro
     assert.equal(await provider.healthCheck(), false);
 });
 
+test('GeminiProvider: healthCheck hits the model metadata endpoint, not generateContent', async (t) => {
+    const originalFetch = global.fetch;
+    let capturedUrl: string | undefined;
+    global.fetch = (async (url: string) => { capturedUrl = url; return { ok: true }; }) as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key', model: 'gemini-1.5-flash' });
+    assert.equal(await provider.healthCheck(), true);
+    assert.ok(capturedUrl?.includes('gemini-1.5-flash'));
+    assert.ok(capturedUrl?.includes('key=test-key'));
+    assert.ok(!capturedUrl?.includes(':generateContent'), 'healthCheck must not invoke real (billed) inference');
+});
+
 test('GeminiProvider: name is "gemini"', () => {
     assert.equal(new GeminiProvider({ apiKey: 'test-key' }).name, 'gemini');
 });
@@ -1004,9 +1017,23 @@ test('GeminiProvider: throws when the model returns syntactically valid but wron
     const provider = new GeminiProvider({ apiKey: 'test-key' });
     await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
 });
+
+test('GeminiProvider: throws when the model response text is malformed JSON', async (t) => {
+    const originalFetch = global.fetch;
+    global.fetch = (async () => ({
+        ok: true,
+        json: async () => ({
+            candidates: [{ content: { parts: [{ text: '{not valid json' }] } }],
+        }),
+    })) as unknown as typeof fetch;
+    t.after(() => { global.fetch = originalFetch; });
+
+    const provider = new GeminiProvider({ apiKey: 'test-key' });
+    await assert.rejects(() => provider.classify(payload));
+});
 ```
 
-(5 tests total, not 4 — the plan text below reflects the corrected count. This mirrors the same gap found and fixed in Task 5's Step 6 for `OllamaProvider`: `responseMimeType: 'application/json'` only guarantees valid JSON syntax, not the right shape.)
+(7 tests total, not 4 — the plan text below reflects the corrected count. Two gaps closed here: `responseMimeType: 'application/json'` only guarantees valid JSON syntax, not the right shape (same as Task 5's `OllamaProvider`); and the original `healthCheck()` invoked real `generateContent` inference, which would bill/consume quota on every health check — switched to the free model-metadata GET endpoint, matching Ollama's `/api/tags` and Groq's `/models` pattern.)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -1092,12 +1119,13 @@ export class GeminiProvider implements AIProvider {
 
     async healthCheck(): Promise<boolean> {
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`;
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }] }),
-            });
+            // A model-metadata GET, not generateContent — this must not
+            // invoke real inference, since a periodic health check that
+            // bills for a live model call every time it runs is a real
+            // cost trap. Ollama's /api/tags and Groq's /models are both
+            // free metadata endpoints; this is the equivalent for Gemini.
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}?key=${this.apiKey}`;
+            const response = await fetch(url);
             return response.ok;
         } catch {
             return false;
@@ -1116,7 +1144,7 @@ function buildUserPrompt(payload: IntakePayload): string {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `node --test lib/ai/providers/gemini.test.ts`
-Expected: `# pass 5`, `# fail 0`
+Expected: `# pass 7`, `# fail 0`
 
 - [ ] **Step 5: Commit**
 
@@ -2195,7 +2223,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 - [ ] **Step 1: Run the full test suite**
 
 Run: `node --test lib/ai` (Node's test runner recursively discovers `*.test.ts` files under a directory argument — don't rely on shell `**` glob expansion, which isn't reliably enabled across shells)
-Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (5), `groq.test.ts` (5), `manager.test.ts` (9) pass — 50 total, 0 failures.
+Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (5), `manager.test.ts` (9) pass — 52 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
 
