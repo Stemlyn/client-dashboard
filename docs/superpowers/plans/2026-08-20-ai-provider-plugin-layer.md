@@ -2222,7 +2222,7 @@ git commit -m "feat(ai): add AI Provider settings page"
 
 - [ ] **Step 1: Run the full test suite**
 
-Run: `node --test lib/ai` (Node's test runner recursively discovers `*.test.ts` files under a directory argument — don't rely on shell `**` glob expansion, which isn't reliably enabled across shells)
+Run: `find lib/ai -name "*.test.ts" | xargs node --test` (a bare directory argument does NOT trigger recursive discovery on this Node version — it's treated as a literal module path and fails with `MODULE_NOT_FOUND`; `find | xargs` is the pattern already used successfully by every implementer subagent in this plan for their own multi-file verification. Shell `**` glob expansion is unreliable across shells, so don't use that either.)
 Expected: all tests across `noop.test.ts` (3), `mock.test.ts` (9), `validate-classification.test.ts` (12), `ollama.test.ts` (7), `gemini.test.ts` (7), `groq.test.ts` (5), `manager.test.ts` (9) pass — 52 total, 0 failures.
 
 - [ ] **Step 2: Typecheck and lint**
