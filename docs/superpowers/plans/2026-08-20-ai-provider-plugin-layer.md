@@ -528,7 +528,7 @@ test('OllamaProvider: classify posts to /api/generate and parses the model respo
 
 test('OllamaProvider: throws on a non-OK response', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 500, statusText: 'Internal Server Error' })) as typeof fetch;
+    global.fetch = (async () => ({ ok: false, status: 500, statusText: 'Internal Server Error' })) as unknown as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new OllamaProvider();
@@ -725,7 +725,7 @@ test('GeminiProvider: classify posts to the generateContent endpoint with the AP
 
 test('GeminiProvider: throws on a non-OK response', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 403, statusText: 'Forbidden' })) as typeof fetch;
+    global.fetch = (async () => ({ ok: false, status: 403, statusText: 'Forbidden' })) as unknown as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new GeminiProvider({ apiKey: 'bad-key' });
@@ -916,7 +916,7 @@ test('GroqProvider: classify posts to chat/completions with a bearer token and p
 
 test('GroqProvider: throws on a non-OK response', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({ ok: false, status: 401, statusText: 'Unauthorized' })) as typeof fetch;
+    global.fetch = (async () => ({ ok: false, status: 401, statusText: 'Unauthorized' })) as unknown as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new GroqProvider({ apiKey: 'bad-key' });
