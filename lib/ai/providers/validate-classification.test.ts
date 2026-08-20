@@ -49,6 +49,14 @@ test('validateClassificationShape: throws on entities not being an object', () =
     assert.throws(() => validateClassificationShape({ ...validObject(), entities: 'none' }), /invalid or missing "entities"/);
 });
 
+test('validateClassificationShape: throws on entities being an array instead of an object', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), entities: [] }), /invalid or missing "entities"/);
+});
+
 test('validateClassificationShape: throws on suggested_actions not being an array', () => {
     assert.throws(() => validateClassificationShape({ ...validObject(), suggested_actions: 'do something' }), /invalid or missing "suggested_actions"/);
+});
+
+test('validateClassificationShape: throws on suggested_actions containing non-string elements', () => {
+    assert.throws(() => validateClassificationShape({ ...validObject(), suggested_actions: [1, 2, 3] }), /invalid or missing "suggested_actions"/);
 });

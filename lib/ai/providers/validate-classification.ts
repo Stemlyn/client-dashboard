@@ -36,10 +36,10 @@ export function validateClassificationShape(
     if (typeof obj.detected_intent !== 'string') {
         throw new Error('Model response has invalid or missing "detected_intent"');
     }
-    if (typeof obj.entities !== 'object' || obj.entities === null) {
+    if (typeof obj.entities !== 'object' || obj.entities === null || Array.isArray(obj.entities)) {
         throw new Error('Model response has invalid or missing "entities"');
     }
-    if (!Array.isArray(obj.suggested_actions)) {
+    if (!Array.isArray(obj.suggested_actions) || !obj.suggested_actions.every((a) => typeof a === 'string')) {
         throw new Error('Model response has invalid or missing "suggested_actions"');
     }
 }
