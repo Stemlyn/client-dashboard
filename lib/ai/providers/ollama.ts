@@ -1,4 +1,5 @@
 import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
+import { validateClassificationShape } from './validate-classification.ts';
 
 const DEFAULT_HOST = 'http://localhost:11434';
 const DEFAULT_MODEL = 'llama3.1:8b';
@@ -23,6 +24,13 @@ interface OllamaOptions {
     model?: string;
 }
 
+/**
+ * Classifies via a locally-hosted Ollama model. Any failure — a non-OK
+ * HTTP status, malformed JSON syntax, or valid JSON in the wrong shape —
+ * is a thrown error, never a silently-wrong return value, so AIManager's
+ * fallback to NoOpProvider (Task 8) actually triggers on every real
+ * failure mode, not just the obvious ones.
+ */
 export class OllamaProvider implements AIProvider {
     readonly name = 'ollama';
     private readonly host: string;
@@ -53,6 +61,7 @@ export class OllamaProvider implements AIProvider {
 
         const body = await response.json();
         const parsed = JSON.parse(body.response);
+        validateClassificationShape(parsed);
 
         return {
             ...parsed,
