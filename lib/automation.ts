@@ -143,6 +143,9 @@ export async function runSlaSweep(tenantId?: string) {
     const escalated = await prisma.emailEvent.findMany({ where: { id: { in: ids } } });
 
     for (const event of escalated) {
+        // Deliberately NOT converted to getSessionUser() — this is a fallback
+        // default notification target for background-triggered ingestion, not
+        // "who is making this request." There is no request session here.
         const notifyUserId = event.assigned_user_id ?? process.env.NEXT_PUBLIC_MOCK_USER_ID;
         if (notifyUserId) {
             await createNotification({

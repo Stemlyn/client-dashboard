@@ -11,6 +11,12 @@ import { ingestInboundEmail } from '@/lib/ingest-email';
  */
 export async function POST(request: Request) {
     try {
+        // Deliberately NOT converted to getSessionUser() — confirmed via grep to
+        // have zero callers anywhere in this codebase as of 2026-08-21 (real IMAP
+        // ingestion goes through lib/imap-poll.ts directly). Likely a placeholder
+        // for a future inbound-mail webhook provider; wire that up with its own
+        // auth mechanism (e.g. a shared secret header) when it exists, don't
+        // assume a user session.
         const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
         if (!tenantId) {
             return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });

@@ -87,9 +87,9 @@ export async function ingestInboundEmail(tenantId: string, params: IngestEmailPa
         await persistAttachment({ emailEventId: event.id }, attachment);
     }
 
-    // No real per-user session yet — an unassigned message still needs a
-    // real recipient for the notification, so it falls back to the same
-    // single mock user the rest of the app treats as "the current user".
+    // Deliberately NOT converted to getSessionUser() — this is a fallback
+    // default notification target for background-triggered ingestion, not
+    // "who is making this request." There is no request session here.
     const notifyUserId = assignedUserId ?? process.env.NEXT_PUBLIC_MOCK_USER_ID;
     if (notifyUserId) {
         await createNotification({

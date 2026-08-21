@@ -151,6 +151,9 @@ export async function ingestInboundWhatsApp(tenantId: string, params: IngestWhat
             await prisma.emailEvent.update({ where: { id: openTicket.id }, data: { current_state: 'needs_attention' } });
         }
 
+        // Deliberately NOT converted to getSessionUser() — this is a fallback
+        // default notification target for background-triggered ingestion, not
+        // "who is making this request." There is no request session here.
         const notifyUserId = openTicket.assigned_user_id ?? process.env.NEXT_PUBLIC_MOCK_USER_ID;
         if (notifyUserId) {
             await createNotification({
@@ -214,6 +217,9 @@ export async function ingestInboundWhatsApp(tenantId: string, params: IngestWhat
         await persistAttachment({ emailEventId: event.id }, attachment);
     }
 
+    // Deliberately NOT converted to getSessionUser() — this is a fallback
+    // default notification target for background-triggered ingestion, not
+    // "who is making this request." There is no request session here.
     const notifyUserId = assignedUserId ?? process.env.NEXT_PUBLIC_MOCK_USER_ID;
     if (notifyUserId) {
         await createNotification({
