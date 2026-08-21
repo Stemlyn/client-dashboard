@@ -1,69 +1,93 @@
 "use client";
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/components/ui/dashboard-components';
 
 interface SettingsNavItem {
     name: string;
-    href: string;
+    href?: string; // omitted = no page built yet, shown disabled with a "Soon" badge
 }
 
 interface SettingsNavGroup {
     label: string;
+    roles: string[]; // roles that can see this group at all; empty = everyone
     items: SettingsNavItem[];
 }
 
 const SETTINGS_NAV: SettingsNavGroup[] = [
     {
-        label: 'Account',
-        items: [{ name: 'Profile', href: '/settings/profile' }],
-    },
-    {
-        label: 'Email',
+        label: 'My Account',
+        roles: [],
         items: [
-            { name: 'Connections', href: '/settings/email' },
-            { name: 'Mailbox Mapping', href: '/settings/email/mailboxes' },
-            { name: 'Sync', href: '/settings/email/sync' },
+            { name: 'Profile', href: '/settings/profile' },
             { name: 'Signature', href: '/settings/email/signature' },
+            { name: 'Notifications', href: '/settings/notifications' },
         ],
     },
     {
-        label: 'WhatsApp',
-        items: [{ name: 'WhatsApp Numbers', href: '/settings/whatsapp' }],
-    },
-    {
-        label: 'Workflow',
+        label: 'Organization & Channels',
+        roles: ['ORG_ADMIN', 'SUPER_ADMIN'],
         items: [
-            { name: 'Routing', href: '/settings/workflow/routing' },
-            { name: 'SLA', href: '/settings/workflow/sla' },
-            { name: 'Escalation', href: '/settings/workflow/escalation' },
-        ],
-    },
-    {
-        label: 'AI',
-        items: [{ name: 'AI Provider', href: '/settings/ai' }],
-    },
-    {
-        label: 'Notifications',
-        items: [{ name: 'Notifications', href: '/settings/notifications' }],
-    },
-    {
-        label: 'Team',
-        items: [
-            { name: 'Users', href: '/settings/team/users' },
-            { name: 'Roles', href: '/settings/team/roles' },
+            { name: 'General Info & Branding' },
+            { name: 'Email Connections', href: '/settings/email' },
+            { name: 'Email Sync', href: '/settings/email/sync' },
+            { name: 'WhatsApp Numbers', href: '/settings/whatsapp' },
+            { name: 'Forms' },
+            { name: 'Ads' },
+            { name: 'Mailbox Mapping', href: '/settings/email/mailboxes' },
             { name: 'Departments', href: '/settings/team/departments' },
         ],
     },
     {
-        label: 'Security',
-        items: [{ name: 'Security', href: '/settings/security' }],
+        label: 'AI & Automation',
+        roles: ['SUPER_ADMIN'], // matches the actual API guard on /api/settings/ai-providers — ORG_ADMIN would 403
+        items: [
+            { name: 'AI Provider & Models', href: '/settings/ai' },
+            { name: 'Knowledge Base' },
+            { name: 'Behavior & Correction Rules' },
+            { name: 'Grounding & Safety Guardrails' },
+        ],
+    },
+    {
+        label: 'Operations & Workflow',
+        roles: ['ORG_ADMIN', 'DEPT_LEAD', 'SUPER_ADMIN'],
+        items: [
+            { name: 'Phase Routing Rules', href: '/settings/workflow/routing' },
+            { name: 'SLA & Priority Tiers', href: '/settings/workflow/sla' },
+            { name: 'Follow-Up & Escalation Triggers', href: '/settings/workflow/escalation' },
+        ],
+    },
+    {
+        label: 'Team & Security',
+        roles: ['ORG_ADMIN', 'SUPER_ADMIN'],
+        items: [
+            { name: 'Members & Invites', href: '/settings/team/users' },
+            { name: 'Roles & Permissions', href: '/settings/team/roles' },
+            { name: 'Audit Logs & API Tokens' },
+            { name: 'Security', href: '/settings/security' },
+        ],
     },
 ];
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
+    const [role, setRole] = useState<string | null>(null);
+
+    useEffect(() => {
+        fetch('/api/me')
+            .then((r) => r.json())
+            .then((body) => setRole(body?.data?.role ?? null))
+            .catch(() => setRole(null));
+    }, []);
+
+    // While role is unknown (still loading), show every group rather than
+    // flashing "My Account only" and then expanding once the fetch lands —
+    // less jarring than a layout that visibly grows a beat after load.
+    const visibleGroups = SETTINGS_NAV.filter(
+        (group) => group.roles.length === 0 || role === null || group.roles.includes(role)
+    );
 
     return (
         <div className="flex flex-col gap-6">
@@ -72,16 +96,27 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
                 <p className="text-zinc-500">Configuration — not the operational workspace.</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-8 items-start">
+            <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-8 items-start">
                 <nav className="flex flex-col gap-5">
-                    {SETTINGS_NAV.map((group) => (
+                    {visibleGroups.map((group) => (
                         <div key={group.label} className="flex flex-col gap-1">
-                            {group.items.length > 1 && (
-                                <span className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-zinc-600">
-                                    {group.label}
-                                </span>
-                            )}
+                            <span className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-zinc-600">
+                                {group.label}
+                            </span>
                             {group.items.map((item) => {
+                                if (!item.href) {
+                                    return (
+                                        <div
+                                            key={item.name}
+                                            className="flex items-center justify-between px-3 py-1.5 rounded-lg text-sm text-zinc-600 cursor-not-allowed"
+                                        >
+                                            <span>{item.name}</span>
+                                            <span className="text-[9px] uppercase tracking-wide text-zinc-600 bg-zinc-800/50 px-1.5 py-0.5 rounded">
+                                                Soon
+                                            </span>
+                                        </div>
+                                    );
+                                }
                                 const active = pathname === item.href;
                                 return (
                                     <Link
