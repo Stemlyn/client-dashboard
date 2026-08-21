@@ -22,11 +22,6 @@ const RESEND_COOLDOWN_MS = 60 * 1000;
  */
 export async function POST(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        if (!tenantId) {
-            return Response.json({ error: 'Tenant not configured' }, { status: 500 });
-        }
-
         const body = await request.json();
         const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
         if (!email) {
@@ -39,6 +34,19 @@ export async function POST(request: Request) {
                 data: {
                     canProceed: false,
                     message: "This email isn't linked to a Stemlyn account. Check the address, or contact your administrator if you believe this is a mistake.",
+                },
+            });
+        }
+
+        const tenantId = user.tenant_id;
+        if (!tenantId) {
+            // SUPER_ADMIN rows have no tenant, so no connected mailbox to
+            // send a recovery email from — same specific-message philosophy
+            // as the "no account" and "no recovery email" branches below.
+            return Response.json({
+                data: {
+                    canProceed: false,
+                    message: 'Platform administrator accounts cannot use self-service recovery. Contact another platform administrator.',
                 },
             });
         }
