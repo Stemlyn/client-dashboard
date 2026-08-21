@@ -17,8 +17,7 @@ export default function LoginForm() {
         setError(null);
 
         try {
-            // TEMP AUTH WORKAROUND – REMOVE BEFORE MULTI-USER / PROD SCALE
-            const response = await fetch('/api/auth/temp-login', {
+            const response = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email, password }),

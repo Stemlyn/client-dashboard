@@ -1,13 +1,11 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { setDemoSession } from '@/core/auth/session';
+import { setSession } from '@/core/auth/session';
 
 /**
- * TEMP AUTH WORKAROUND – REMOVE BEFORE MULTI-USER / PROD SCALE
- *
  * POST /api/auth/login
  *
- * Simple credential check against temp_auth_users table.
+ * Real per-user credential check against User.password_hash.
  */
 export async function POST(request: Request) {
     try {
@@ -17,16 +15,15 @@ export async function POST(request: Request) {
             return Response.json({ error: 'Email and password are required' }, { status: 400 });
         }
 
-        const user = await prisma.tempAuthUser.findUnique({
+        const user = await prisma.user.findUnique({
             where: { email: email.toLowerCase() },
         });
 
-        if (!user || !(await bcrypt.compare(password, user.password))) {
+        if (!user || !(await bcrypt.compare(password, user.password_hash))) {
             return Response.json({ error: 'Invalid email or password' }, { status: 401 });
         }
 
-        // Set a demo session cookie
-        await setDemoSession();
+        await setSession(user.id);
 
         return Response.json({ success: true });
     } catch (error: unknown) {
