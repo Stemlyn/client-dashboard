@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+// Only checks presence, not signature validity — full verification happens
+// in getSessionUser() (core/auth/session.ts), which every protected route
+// already calls. This is a cheap first gate, not the source of truth.
 const DEMO_SESSION_COOKIE = 'demo_session';
 
 // Everything rendered inside app/(dashboard)/* requires a session. Listed
