@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 const VALID_PURPOSES = new Set(['RECOVERY', 'SUPPORT', 'SALES', 'GENERAL']);
 
@@ -20,7 +21,11 @@ export async function PATCH(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const tenantId = sessionUser.tenant_id;
         const { id } = await params;
         const body = await request.json();
         const normalizedPurpose = normalizePurpose(body.purpose);

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * PATCH /api/settings/signatures/:id
@@ -13,10 +14,11 @@ export async function PATCH(
 ) {
     try {
         const { id } = await params;
-        const userId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!userId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const userId = sessionUser.id;
 
         const existing = await prisma.signature.findUnique({ where: { id } });
         if (!existing || existing.user_id !== userId) {
@@ -61,10 +63,11 @@ export async function DELETE(
 ) {
     try {
         const { id } = await params;
-        const userId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!userId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const userId = sessionUser.id;
 
         const existing = await prisma.signature.findUnique({ where: { id } });
         if (!existing || existing.user_id !== userId) {

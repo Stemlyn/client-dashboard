@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET/POST /api/settings/signatures
@@ -15,10 +16,11 @@ import { prisma } from '@/lib/db';
  */
 export async function GET() {
     try {
-        const userId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!userId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const userId = sessionUser.id;
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -55,10 +57,11 @@ export async function GET() {
 
 export async function POST(request: Request) {
     try {
-        const userId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!userId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const userId = sessionUser.id;
 
         const body = await request.json();
         const { name, html } = body;
@@ -90,10 +93,11 @@ export async function POST(request: Request) {
  */
 export async function PATCH(request: Request) {
     try {
-        const userId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!userId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const userId = sessionUser.id;
 
         const body = await request.json();
         const { autoNew, autoReply } = body;
