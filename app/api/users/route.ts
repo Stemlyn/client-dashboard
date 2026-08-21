@@ -1,9 +1,15 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 export async function GET() {
     try {
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+
         const users = await prisma.user.findMany({
-            where: { tenant_id: process.env.NEXT_PUBLIC_MOCK_TENANT_ID },
+            where: { tenant_id: sessionUser.tenant_id },
             orderBy: { created_at: 'desc' },
             include: { department: { select: { name: true } } },
         });

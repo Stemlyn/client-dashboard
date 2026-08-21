@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { toWorkItemSummary, type RawEmailEventForAdapter } from '@/lib/work-item-adapter';
+import { getSessionUser } from '@/core/auth/session';
 
 const EVENT_SELECT = {
     id: true,
@@ -105,7 +106,11 @@ function avgResponseMinutes(events: RawEmailEventForAdapter[]): number | null {
  */
 export async function GET(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const tenantId = sessionUser.tenant_id;
         const { searchParams } = new URL(request.url);
         const now = new Date();
         const { range, currentStart, currentEnd, previousStart, previousEnd } = resolveWindow(searchParams, now);

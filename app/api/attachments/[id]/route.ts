@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { storage } from '@/lib/storage';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/attachments/:id
@@ -14,7 +15,11 @@ export async function GET(
 ) {
     try {
         const { id } = await params;
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const tenantId = sessionUser.tenant_id;
 
         const attachment = await prisma.emailAttachment.findUnique({
             where: { id },

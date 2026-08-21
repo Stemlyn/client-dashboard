@@ -1,21 +1,24 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/users/invite
  *
- * Creates a new user + login for the mock tenant. There's no email service
- * configured, so instead of emailing an invite link, this generates a
- * temporary password and returns it directly so an admin can share it.
+ * Creates a new user + login. There's no email service configured, so
+ * instead of emailing an invite link, this generates a temporary password
+ * and returns it directly so an admin can share it. Does not accept
+ * SUPER_ADMIN — platform-level accounts aren't created through a
+ * tenant-scoped invite endpoint.
  */
 export async function POST(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-
-        if (!tenantId) {
-            return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const tenantId = sessionUser.tenant_id;
 
         const body = await request.json();
         const { email, full_name, role, department_id } = body;
@@ -27,9 +30,9 @@ export async function POST(request: Request) {
             );
         }
 
-        if (!role || !['admin', 'manager', 'agent'].includes(role)) {
+        if (!role || !['ORG_ADMIN', 'DEPT_LEAD', 'DEPT_AGENT'].includes(role)) {
             return Response.json(
-                { error: 'Invalid role. Must be admin, manager, or agent' },
+                { error: 'Invalid role. Must be ORG_ADMIN, DEPT_LEAD, or DEPT_AGENT' },
                 { status: 400 }
             );
         }
@@ -50,24 +53,15 @@ export async function POST(request: Request) {
         const temporaryPassword = crypto.randomBytes(9).toString('base64url');
         const passwordHash = await bcrypt.hash(temporaryPassword, 10);
 
-        const newUser = await prisma.$transaction(async (tx) => {
-            const user = await tx.user.create({
-                data: {
-                    email: normalizedEmail,
-                    full_name,
-                    role,
-                    tenant_id: tenantId,
-                    department_id: department_id || null,
-                },
-            });
-
-            await tx.tempAuthUser.upsert({
-                where: { email: normalizedEmail },
-                update: { password: passwordHash },
-                create: { email: normalizedEmail, password: passwordHash },
-            });
-
-            return user;
+        const newUser = await prisma.user.create({
+            data: {
+                email: normalizedEmail,
+                full_name,
+                role,
+                password_hash: passwordHash,
+                tenant_id: tenantId,
+                department_id: department_id || null,
+            },
         });
 
         return Response.json(
