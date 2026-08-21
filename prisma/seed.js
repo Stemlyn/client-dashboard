@@ -1,6 +1,7 @@
 require('dotenv').config();
 const { PrismaClient } = require('@prisma/client');
 const { PrismaBetterSqlite3 } = require('@prisma/adapter-better-sqlite3');
+const bcrypt = require('bcryptjs');
 
 const adapter = new PrismaBetterSqlite3({
     url: process.env.DATABASE_URL ?? 'file:./prisma/dev.db',
@@ -34,6 +35,8 @@ async function main() {
         );
     }
 
+    const devPasswordHash = await bcrypt.hash('seed-placeholder-not-a-real-password', 10);
+
     await prisma.user.upsert({
         where: { id: USER_ID },
         update: {},
@@ -41,7 +44,8 @@ async function main() {
             id: USER_ID,
             email: 'dev@example.com',
             full_name: 'Development User',
-            role: 'admin',
+            role: 'ORG_ADMIN',
+            password_hash: devPasswordHash,
             tenant_id: tenant.id,
             department_id: departments[0].id,
         },

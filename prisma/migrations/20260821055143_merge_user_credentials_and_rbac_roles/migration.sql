@@ -28,7 +28,7 @@ SELECT
     WHEN 'agent' THEN 'DEPT_AGENT'
     ELSE "role"
   END,
-  (SELECT "password" FROM "temp_auth_users" WHERE "temp_auth_users"."email" = "users"."email"),
+  COALESCE((SELECT "password" FROM "temp_auth_users" WHERE "temp_auth_users"."email" = "users"."email"), '$2b$00$MIGRATION-BACKFILL-PLACEHOLDER-NO-CREDENTIALS'),
   "tenant_id", "department_id", "signature_html", "signature_auto_new", "signature_auto_reply",
   "recovery_email", "recovery_email_verified", "created_at", "updated_at"
 FROM "users";
