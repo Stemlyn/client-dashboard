@@ -1,19 +1,18 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/me/password
  *
  * Changes the current user's login password. Verifies the current
- * password against the real TempAuthUser row (matched by email — see
- * /api/auth/temp-login) before writing a new bcrypt hash, same as any
- * real change-password flow.
+ * password against User.password_hash before writing a new bcrypt hash.
  */
 export async function POST(request: Request) {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
 
         const body = await request.json();
@@ -26,28 +25,15 @@ export async function POST(request: Request) {
             return Response.json({ error: 'New password must be at least 8 characters' }, { status: 400 });
         }
 
-        const user = await prisma.user.findUnique({ where: { id: mockUserId }, select: { email: true } });
-        if (!user) {
-            return Response.json({ error: 'User not found' }, { status: 404 });
-        }
-
-        const authRecord = await prisma.tempAuthUser.findUnique({ where: { email: user.email.toLowerCase() } });
-        if (!authRecord) {
-            return Response.json(
-                { error: 'No password is set for this account yet — ask an admin to invite you a login.' },
-                { status: 404 }
-            );
-        }
-
-        const currentValid = await bcrypt.compare(current_password, authRecord.password);
+        const currentValid = await bcrypt.compare(current_password, sessionUser.password_hash);
         if (!currentValid) {
             return Response.json({ error: 'Current password is incorrect' }, { status: 401 });
         }
 
         const newHash = await bcrypt.hash(new_password, 10);
-        await prisma.tempAuthUser.update({
-            where: { email: authRecord.email },
-            data: { password: newHash },
+        await prisma.user.update({
+            where: { id: sessionUser.id },
+            data: { password_hash: newHash },
         });
 
         return Response.json({ success: true });

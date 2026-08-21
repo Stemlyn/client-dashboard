@@ -1,15 +1,16 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /** DELETE /api/me/recovery-email — unlinks the current recovery email. */
 export async function DELETE() {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
 
         await prisma.user.update({
-            where: { id: mockUserId },
+            where: { id: sessionUser.id },
             data: { recovery_email: null, recovery_email_verified: false },
         });
 

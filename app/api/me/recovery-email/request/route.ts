@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { sendViaConnectedMailbox } from '@/lib/smtp-send';
 import { createVerificationCode } from '@/lib/verification-code';
+import { getSessionUser } from '@/core/auth/session';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -13,11 +14,12 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 export async function POST(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!tenantId || !mockUserId) {
-            return Response.json({ error: 'Tenant/user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const tenantId = sessionUser.tenant_id;
+        const mockUserId = sessionUser.id;
 
         const body = await request.json();
         const recoveryEmail = typeof body.recovery_email === 'string' ? body.recovery_email.trim().toLowerCase() : '';

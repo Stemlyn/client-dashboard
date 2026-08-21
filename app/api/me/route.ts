@@ -1,23 +1,20 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/me
  *
- * Returns the profile for the current mock/dev user.
- * TEMP AUTH WORKAROUND: there's no real per-request session user yet —
- * this always resolves to NEXT_PUBLIC_MOCK_USER_ID, same as the rest of
- * the dashboard.
+ * Returns the profile for the current authenticated user.
  */
 export async function GET() {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
 
         const user = await prisma.user.findUnique({
-            where: { id: mockUserId },
+            where: { id: sessionUser.id },
             include: { tenant: { select: { name: true } }, department: { select: { name: true } } },
         });
 
@@ -30,7 +27,7 @@ export async function GET() {
                 email: user.email,
                 full_name: user.full_name,
                 role: user.role,
-                tenant_name: user.tenant.name,
+                tenant_name: user.tenant?.name ?? null,
                 department_name: user.department?.name ?? null,
                 recovery_email: user.recovery_email,
                 recovery_email_verified: user.recovery_email_verified,
@@ -53,9 +50,9 @@ export async function GET() {
  */
 export async function PUT(request: Request) {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
 
         const body = await request.json();
@@ -66,7 +63,7 @@ export async function PUT(request: Request) {
         }
 
         const user = await prisma.user.update({
-            where: { id: mockUserId },
+            where: { id: sessionUser.id },
             data: { full_name: full_name.trim() },
             select: { full_name: true },
         });

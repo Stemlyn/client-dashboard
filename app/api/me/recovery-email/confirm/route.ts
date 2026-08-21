@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { consumeVerificationCode } from '@/lib/verification-code';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/me/recovery-email/confirm
@@ -10,10 +11,11 @@ import { consumeVerificationCode } from '@/lib/verification-code';
  */
 export async function POST(request: Request) {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const mockUserId = sessionUser.id;
 
         const body = await request.json();
         const code = typeof body.code === 'string' ? body.code.trim() : '';
