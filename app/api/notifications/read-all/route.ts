@@ -1,12 +1,14 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /** POST /api/notifications/read-all — marks all of the current user's notifications read. */
 export async function POST() {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const mockUserId = sessionUser.id;
 
         await prisma.notification.updateMany({
             where: { user_id: mockUserId, read: false },

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /** POST /api/notifications/:id/read — marks one notification read. */
 export async function POST(
@@ -6,10 +7,11 @@ export async function POST(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const mockUserId = sessionUser.id;
         const { id } = await params;
 
         const notification = await prisma.notification.findUnique({ where: { id } });

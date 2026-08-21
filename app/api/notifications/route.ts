@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/notifications
@@ -8,10 +9,11 @@ import { prisma } from '@/lib/db';
  */
 export async function GET() {
     try {
-        const mockUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!mockUserId) {
-            return Response.json({ error: 'Mock user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const mockUserId = sessionUser.id;
 
         const [items, unreadCount] = await Promise.all([
             prisma.notification.findMany({
