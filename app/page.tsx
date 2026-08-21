@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
-import { hasDemoSession } from '@/core/auth/session';
+import { getSessionUser } from '@/core/auth/session';
 
 export default async function RootPage() {
-    const session = await hasDemoSession();
-    
+    const session = await getSessionUser();
+
     if (session) {
         redirect('/dashboard');
     } else {
