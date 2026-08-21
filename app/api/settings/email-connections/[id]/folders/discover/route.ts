@@ -2,6 +2,7 @@ import { ImapFlow } from 'imapflow';
 import { prisma } from '@/lib/db';
 import { decryptSecret } from '@/lib/crypto';
 import { requireOwnedConnection } from '@/lib/email-connections';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/settings/email-connections/:id/folders/discover
@@ -17,7 +18,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     try {
         const { id } = await params;
 
-        const ownership = await requireOwnedConnection(id);
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
         if ('error' in ownership) return ownership.error;
         const { connection } = ownership;
 

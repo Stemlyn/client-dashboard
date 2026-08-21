@@ -1,5 +1,6 @@
 import { pollConnection } from '@/lib/imap-poll';
 import { requireOwnedConnection } from '@/lib/email-connections';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/settings/email-connections/:id/sync
@@ -14,7 +15,11 @@ export async function POST(
 ) {
     try {
         const { id } = await params;
-        const ownership = await requireOwnedConnection(id);
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
         if ('error' in ownership) return ownership.error;
         const result = await pollConnection(id);
         return Response.json({ data: result });

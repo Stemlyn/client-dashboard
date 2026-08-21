@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { requireOwnedConnection } from '@/lib/email-connections';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * PATCH /api/settings/email-connections/:id/folders/:mappingId
@@ -12,7 +13,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     try {
         const { id, mappingId } = await params;
 
-        const ownership = await requireOwnedConnection(id);
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
         if ('error' in ownership) return ownership.error;
 
         const mapping = await prisma.mailboxFolderMapping.findUnique({ where: { id: mappingId } });

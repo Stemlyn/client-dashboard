@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/db';
 import { encryptSecret } from '@/lib/crypto';
+import { getSessionUser } from '@/core/auth/session';
+import { requireRole, ForbiddenError } from '@/core/auth/rbac';
 
 const VALID_PROVIDERS = new Set(['mock', 'ollama', 'gemini', 'groq', 'none']);
 const SELECT_SAFE_FIELDS = {
@@ -21,7 +23,19 @@ const SELECT_SAFE_FIELDS = {
  */
 export async function GET() {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        try {
+            requireRole(sessionUser.role, ['SUPER_ADMIN']);
+        } catch (error) {
+            if (error instanceof ForbiddenError) {
+                return Response.json({ error: error.message }, { status: 403 });
+            }
+            throw error;
+        }
+        const tenantId = sessionUser.tenant_id;
         const configs = await prisma.aiProviderConfig.findMany({
             where: { tenant_id: tenantId },
             select: SELECT_SAFE_FIELDS,
@@ -45,10 +59,19 @@ export async function GET() {
  */
 export async function POST(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        if (!tenantId) {
-            return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        try {
+            requireRole(sessionUser.role, ['SUPER_ADMIN']);
+        } catch (error) {
+            if (error instanceof ForbiddenError) {
+                return Response.json({ error: error.message }, { status: 403 });
+            }
+            throw error;
+        }
+        const tenantId = sessionUser.tenant_id;
 
         const body = await request.json();
         const { provider_name, api_key, api_host, model_name } = body;

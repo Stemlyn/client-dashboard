@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { requireOwnedConnection } from '@/lib/email-connections';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/settings/email-connections/:id/folders
@@ -11,7 +12,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     try {
         const { id } = await params;
 
-        const ownership = await requireOwnedConnection(id);
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
         if ('error' in ownership) return ownership.error;
 
         const mappings = await prisma.mailboxFolderMapping.findMany({

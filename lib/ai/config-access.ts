@@ -11,8 +11,7 @@ export type OwnedConfigResult =
  * as lib/email-connections.ts's requireOwnedConnection, applied from the
  * start instead of copy-pasted five times and fixed later.
  */
-export async function requireOwnedAiProviderConfig(id: string): Promise<OwnedConfigResult> {
-    const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+export async function requireOwnedAiProviderConfig(id: string, tenantId: string): Promise<OwnedConfigResult> {
     const config = await prisma.aiProviderConfig.findUnique({ where: { id } });
     if (!config || config.tenant_id !== tenantId) {
         return { error: Response.json({ error: 'AI provider config not found' }, { status: 404 }) };

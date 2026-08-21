@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { encryptSecret } from '@/lib/crypto';
 import { testImapConnection } from '@/lib/imap-test';
+import { getSessionUser } from '@/core/auth/session';
 
 // Never include these in any API response.
 const SELECT_SAFE_FIELDS = {
@@ -34,7 +35,11 @@ function normalizePurpose(raw: unknown): string | null {
  */
 export async function GET() {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const tenantId = sessionUser.tenant_id;
         const connections = await prisma.emailConnection.findMany({
             where: { tenant_id: tenantId },
             select: SELECT_SAFE_FIELDS,
@@ -57,10 +62,11 @@ export async function GET() {
  */
 export async function POST(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        if (!tenantId) {
-            return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const tenantId = sessionUser.tenant_id;
 
         const body = await request.json();
         const {

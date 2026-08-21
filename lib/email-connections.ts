@@ -12,8 +12,7 @@ export type OwnedConnectionResult =
  * connection — this used to be five copies of the same inline check, and
  * three routes (test, sync, DELETE) had skipped it entirely.
  */
-export async function requireOwnedConnection(id: string): Promise<OwnedConnectionResult> {
-    const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+export async function requireOwnedConnection(id: string, tenantId: string): Promise<OwnedConnectionResult> {
     const connection = await prisma.emailConnection.findUnique({ where: { id } });
     if (!connection || connection.tenant_id !== tenantId) {
         return { error: Response.json({ error: 'Connection not found' }, { status: 404 }) };
