@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/emails/sent
@@ -9,10 +10,11 @@ import { prisma } from '@/lib/db';
  */
 export async function GET() {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        if (!tenantId) {
-            return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const tenantId = sessionUser.tenant_id;
 
         const messages = await prisma.emailMessage.findMany({
             where: {

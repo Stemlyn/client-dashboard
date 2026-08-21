@@ -5,6 +5,7 @@ import { sendViaConnectedMailbox } from '@/lib/smtp-send';
 import { persistAttachment, type IncomingAttachment } from '@/lib/attachment-persist';
 import { allocateTicketNumber } from '@/lib/ticket-number';
 import { recordActivity } from '@/lib/work-item-activity';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/emails/compose
@@ -18,11 +19,12 @@ import { recordActivity } from '@/lib/work-item-activity';
  */
 export async function POST(request: Request) {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        const userId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
-        if (!tenantId || !userId) {
-            return Response.json({ error: 'Tenant/user not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const tenantId = sessionUser.tenant_id;
+        const userId = sessionUser.id;
 
         const body = await request.json();
         const { direction, to_addresses, cc_addresses, bcc_addresses, subject, body_text, body_html, attachments, priority } = body;
