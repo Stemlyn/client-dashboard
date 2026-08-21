@@ -7,9 +7,8 @@ import { consumeVerificationCode } from '@/lib/verification-code';
  *
  * Step 3 of the unauthenticated recovery flow: takes the opaque reset
  * token minted by /verify-code (not the original 6-digit code — that was
- * already burned there) and sets a new password on the matching
- * TempAuthUser login credential (creating it if this account never had
- * one — same as the admin reset-password path).
+ * already burned there) and sets a new password hash on the matching
+ * User row.
  */
 export async function POST(request: Request) {
     try {
@@ -36,10 +35,9 @@ export async function POST(request: Request) {
         }
 
         const passwordHash = await bcrypt.hash(newPassword, 10);
-        await prisma.tempAuthUser.upsert({
-            where: { email },
-            update: { password: passwordHash },
-            create: { email, password: passwordHash },
+        await prisma.user.update({
+            where: { id: user.id },
+            data: { password_hash: passwordHash },
         });
 
         return Response.json({ data: { success: true } });

@@ -25,12 +25,10 @@ export async function POST(
 
         const temporaryPassword = crypto.randomBytes(9).toString('base64url');
         const passwordHash = await bcrypt.hash(temporaryPassword, 10);
-        const normalizedEmail = user.email.toLowerCase();
 
-        await prisma.tempAuthUser.upsert({
-            where: { email: normalizedEmail },
-            update: { password: passwordHash },
-            create: { email: normalizedEmail, password: passwordHash },
+        await prisma.user.update({
+            where: { id },
+            data: { password_hash: passwordHash },
         });
 
         return Response.json({
