@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { recordActivity } from '@/lib/work-item-activity';
 import { formatTicketCode, isTicketCategory } from '@/lib/tickets/ticket-code';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * POST /api/work-items/:id/category
@@ -17,7 +18,11 @@ export async function POST(
 ) {
     try {
         const { id } = await params;
-        const actorUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const actorUserId = sessionUser.id;
 
         const body = await request.json();
         const { category } = body;
@@ -72,7 +77,11 @@ export async function DELETE(
 ) {
     try {
         const { id } = await params;
-        const actorUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const actorUserId = sessionUser.id;
 
         const event = await prisma.emailEvent.findUnique({
             where: { id },

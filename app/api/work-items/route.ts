@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { toWorkItemSummary } from '@/lib/work-item-adapter';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/work-items
@@ -9,7 +10,11 @@ import { toWorkItemSummary } from '@/lib/work-item-adapter';
  */
 export async function GET() {
     try {
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        const tenantId = sessionUser.tenant_id;
         const events = await prisma.emailEvent.findMany({
             where: { tenant_id: tenantId },
             orderBy: { created_at: 'desc' },

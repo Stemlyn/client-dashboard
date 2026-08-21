@@ -1,10 +1,15 @@
 import { prisma } from '@/lib/db';
 import { recordActivity } from '@/lib/work-item-activity';
+import { getSessionUser } from '@/core/auth/session';
 
 export async function POST(request: Request) {
     try {
+        const sessionUser = await getSessionUser();
+        if (!sessionUser) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
         const { action, eventId, payload } = await request.json();
-        const actorUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
+        const actorUserId = sessionUser.id;
 
         if (!eventId) {
             return Response.json({ error: "Event ID is required" }, { status: 400 });

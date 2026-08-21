@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { recordActivity } from '@/lib/work-item-activity';
+import { getSessionUser } from '@/core/auth/session';
 
 const VALID_STATUSES = ['MET', 'BREACHED', 'PAUSED'];
 
@@ -18,7 +19,8 @@ export async function POST(
 ) {
     try {
         const { id } = await params;
-        const actorUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
+        const sessionUser = await getSessionUser();
+        const actorUserId = sessionUser?.id;
 
         const body = await request.json();
         const { status, reason } = body;
@@ -84,7 +86,8 @@ export async function DELETE(
 ) {
     try {
         const { id } = await params;
-        const actorUserId = process.env.NEXT_PUBLIC_MOCK_USER_ID;
+        const sessionUser = await getSessionUser();
+        const actorUserId = sessionUser?.id;
 
         const event = await prisma.emailEvent.findUnique({
             where: { id },

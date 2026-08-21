@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { parseTicketNumber } from '@/lib/tickets/ticket-code';
+import { getSessionUser } from '@/core/auth/session';
 
 /**
  * GET /api/work-items/by-ticket/:ticketNumber
@@ -15,10 +16,11 @@ export async function GET(
 ) {
     try {
         const { ticketNumber: raw } = await params;
-        const tenantId = process.env.NEXT_PUBLIC_MOCK_TENANT_ID;
-        if (!tenantId) {
-            return Response.json({ error: 'Tenant ID not configured' }, { status: 500 });
+        const sessionUser = await getSessionUser();
+        if (!sessionUser || !sessionUser.tenant_id) {
+            return Response.json({ error: 'Not authenticated' }, { status: 401 });
         }
+        const tenantId = sessionUser.tenant_id;
 
         const ticketNumber = parseTicketNumber(raw);
         if (ticketNumber == null) {
