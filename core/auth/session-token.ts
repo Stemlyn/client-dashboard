@@ -36,8 +36,10 @@ export function signSessionToken(userId: string): string {
  * callers can treat a bad cookie the same as "not logged in."
  */
 export function verifySessionToken(token: string): string | null {
-    if (!token || !token.includes('.')) return null;
-    const [payloadB64, providedSignature] = token.split('.');
+    if (typeof token !== 'string' || !token || !token.includes('.')) return null;
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payloadB64, providedSignature] = parts;
     if (!payloadB64 || !providedSignature) return null;
 
     let secret: string;
@@ -56,7 +58,7 @@ export function verifySessionToken(token: string): string | null {
 
     try {
         const payload: SessionPayload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-        return typeof payload.userId === 'string' ? payload.userId : null;
+        return typeof payload.userId === 'string' && payload.userId.length > 0 ? payload.userId : null;
     } catch {
         return null;
     }
