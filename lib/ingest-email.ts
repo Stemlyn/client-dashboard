@@ -4,6 +4,7 @@ import { createNotification } from '@/lib/notify';
 import { allocateTicketNumber } from '@/lib/ticket-number';
 import { recordActivity } from '@/lib/work-item-activity';
 import { persistAttachment, type IncomingAttachment } from '@/lib/attachment-persist';
+import { runTriageForEvent } from '@/lib/ai/run-triage-for-event';
 
 export interface IngestEmailParams {
     external_message_id: string;
@@ -101,6 +102,14 @@ export async function ingestInboundEmail(tenantId: string, params: IngestEmailPa
             workItemId: event.id,
         });
     }
+
+    // Fire-and-forget, deliberately not awaited: triage (a live model
+    // call, and possibly a live send) must never block or fail the act
+    // of recording an inbound message. Its own error boundary here means
+    // a triage failure surfaces in logs, never as an ingestion failure.
+    runTriageForEvent(event.id, tenantId).catch((error) => {
+        console.error('AI triage failed for event', event.id, error);
+    });
 
     return { event, deduplicated: false as const };
 }

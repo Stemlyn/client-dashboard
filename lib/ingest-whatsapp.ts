@@ -5,6 +5,7 @@ import { allocateTicketNumber } from '@/lib/ticket-number';
 import { recordActivity } from '@/lib/work-item-activity';
 import { persistAttachment, type IncomingAttachment } from '@/lib/attachment-persist';
 import { downloadMedia } from '@/lib/whatsapp-media';
+import { runTriageForEvent } from '@/lib/ai/run-triage-for-event';
 
 export interface IngestWhatsAppMedia {
     id: string;
@@ -231,6 +232,14 @@ export async function ingestInboundWhatsApp(tenantId: string, params: IngestWhat
             workItemId: event.id,
         });
     }
+
+    // Fire-and-forget, deliberately not awaited — same reasoning as
+    // ingest-email.ts. Deliberately NOT added to the earlier
+    // reply-to-existing-ticket branch in this same file (see this task's
+    // scoping note above) — only new-ticket creation triages.
+    runTriageForEvent(event.id, tenantId).catch((error) => {
+        console.error('AI triage failed for event', event.id, error);
+    });
 
     return { event, message: null, deduplicated: false as const };
 }
