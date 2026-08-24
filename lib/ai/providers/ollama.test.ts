@@ -1,15 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OllamaProvider } from './ollama.ts';
-import type { IntakePayload } from '../interfaces.ts';
 
-const payload: IntakePayload = {
-    id: 'x', channel: 'email', sender: { id: 's1' },
-    content: { raw_text: 'I need pricing for the enterprise plan' },
-    timestamp: new Date().toISOString(),
-};
-
-test('OllamaProvider: classify posts to /api/generate and parses the model response', async (t) => {
+test('OllamaProvider: execute() posts to /api/generate with the given prompts and returns raw text', async (t) => {
     const originalFetch = global.fetch;
     let capturedUrl: string | undefined;
     let capturedInit: RequestInit | undefined;
@@ -18,53 +11,37 @@ test('OllamaProvider: classify posts to /api/generate and parses the model respo
         capturedInit = init;
         return {
             ok: true,
-            json: async () => ({
-                response: JSON.stringify({
-                    phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium',
-                    confidence_score: 0.9, detected_intent: 'purchase_interest',
-                    entities: {}, suggested_actions: ['Assign to sales rep'],
-                }),
-            }),
+            json: async () => ({ response: 'raw model text' }),
         };
     }) as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new OllamaProvider({ host: 'http://test-host:11434', model: 'llama3.1:8b' });
-    const result = await provider.classify(payload);
+    const result = await provider.execute({ capability: 'classification', systemPrompt: 'sys', userPrompt: 'usr' });
 
     assert.equal(capturedUrl, 'http://test-host:11434/api/generate');
     assert.equal(capturedInit?.method, 'POST');
-    assert.equal((capturedInit?.headers as Record<string, string>)['Content-Type'], 'application/json');
-    const capturedBody = JSON.parse(capturedInit?.body as string);
-    assert.equal(capturedBody.model, 'llama3.1:8b');
-    assert.equal(capturedBody.format, 'json');
-    assert.equal(result.phase, 'Leads');
-    assert.equal(result.provider_meta.provider_name, 'ollama');
-    assert.equal(result.provider_meta.model_name, 'llama3.1:8b');
+    const body = JSON.parse(capturedInit?.body as string);
+    assert.equal(body.model, 'llama3.1:8b');
+    assert.equal(body.system, 'sys');
+    assert.equal(body.prompt, 'usr');
+    assert.equal(body.format, 'json');
+    assert.equal(result, 'raw model text');
 });
 
-test('OllamaProvider: throws when the model response field is malformed JSON', async (t) => {
+test('OllamaProvider: execute() never sees "capability" in the request it sends', async (t) => {
     const originalFetch = global.fetch;
-    global.fetch = (async () => ({
-        ok: true,
-        json: async () => ({ response: '{not valid json' }),
-    })) as unknown as typeof fetch;
+    let capturedBody: unknown;
+    global.fetch = (async (_url: string, init?: RequestInit) => {
+        capturedBody = JSON.parse(init?.body as string);
+        return { ok: true, json: async () => ({ response: '{}' }) };
+    }) as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new OllamaProvider();
-    await assert.rejects(() => provider.classify(payload));
-});
+    await provider.execute({ capability: 'reply_generation', systemPrompt: 'sys', userPrompt: 'usr' });
 
-test('OllamaProvider: throws when the model returns syntactically valid but wrong-shaped JSON', async (t) => {
-    const originalFetch = global.fetch;
-    global.fetch = (async () => ({
-        ok: true,
-        json: async () => ({ response: JSON.stringify({ foo: 'bar' }) }),
-    })) as unknown as typeof fetch;
-    t.after(() => { global.fetch = originalFetch; });
-
-    const provider = new OllamaProvider();
-    await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
+    assert.equal((capturedBody as Record<string, unknown>).capability, undefined);
 });
 
 test('OllamaProvider: throws on a non-OK response', async (t) => {
@@ -73,7 +50,7 @@ test('OllamaProvider: throws on a non-OK response', async (t) => {
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new OllamaProvider();
-    await assert.rejects(() => provider.classify(payload), /Ollama request failed: 500/);
+    await assert.rejects(() => provider.execute({ capability: 'classification', systemPrompt: 's', userPrompt: 'u' }), /Ollama request failed: 500/);
 });
 
 test('OllamaProvider: healthCheck hits /api/tags and reports the response status', async (t) => {
