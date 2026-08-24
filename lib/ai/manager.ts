@@ -8,6 +8,7 @@ import { GroqProvider } from './providers/groq.ts';
 import { NoOpProvider } from './providers/noop.ts';
 import { classify } from './capabilities/classification.ts';
 import { assessRisk, type RiskAssessmentInput, type Classification } from './capabilities/risk-assessment.ts';
+import { generateReply, type ReplyGenerationInput, type GenerationResult } from './capabilities/reply-generation.ts';
 
 const CLASSIFY_TIMEOUT_MS = 15_000;
 
@@ -133,6 +134,31 @@ export async function assessRiskWithProvider(
 export async function assessRiskWithFallback(tenantId: string, input: RiskAssessmentInput): Promise<Classification | null> {
     const provider = await getActiveProvider(tenantId);
     return assessRiskWithProvider(provider, input);
+}
+
+/**
+ * Same timeout/fallback shape as assessRiskWithProvider: `null` on any
+ * failure, no synthetic fallback reply is ever fabricated. The caller
+ * (triage.ts) already treats a missing generation result as
+ * HUMAN_REQUIRED.
+ */
+export async function generateReplyWithProvider(
+    provider: AIProvider,
+    input: ReplyGenerationInput,
+    timeoutMs: number = CLASSIFY_TIMEOUT_MS
+): Promise<GenerationResult | null> {
+    try {
+        return await withTimeout(generateReply(provider, input), timeoutMs);
+    } catch (error) {
+        console.error(`AI provider "${provider.name}" failed during reply generation:`, error);
+        return null;
+    }
+}
+
+/** DB-fetching wrapper — same untested-by-design shape as the others. */
+export async function generateReplyWithFallback(tenantId: string, input: ReplyGenerationInput): Promise<GenerationResult | null> {
+    const provider = await getActiveProvider(tenantId);
+    return generateReplyWithProvider(provider, input);
 }
 
 /**

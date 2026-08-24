@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProvider, classifyWithProvider, assessRiskWithProvider } from './manager.ts';
+import { buildProvider, classifyWithProvider, assessRiskWithProvider, generateReplyWithProvider } from './manager.ts';
 import type { AIProvider, IntakePayload } from './interfaces.ts';
 
 const payload: IntakePayload = {
@@ -149,5 +149,40 @@ test('assessRiskWithProvider: returns null when the provider exceeds the timeout
         healthCheck: async () => true,
     };
     const result = await assessRiskWithProvider(slowProvider, { channel: 'EMAIL', subject: null, content: 'test' }, 20);
+    assert.equal(result, null);
+});
+
+test('generateReplyWithProvider: returns the real GenerationResult on success', async () => {
+    const fakeGeneration = {
+        replyText: 'We are open 9-5.',
+        sourceKnowledgeIds: ['kb_1'],
+        claims: { financialCommitment: false, refundPromise: false, discountOffer: false, legalCommitment: false, securityAction: false, contractChange: false },
+    };
+    const fakeProvider: AIProvider = {
+        name: 'fake',
+        execute: async () => JSON.stringify(fakeGeneration),
+        healthCheck: async () => true,
+    };
+    const result = await generateReplyWithProvider(fakeProvider, { channel: 'EMAIL', subject: null, content: 'test', knowledge: [{ id: 'kb_1', title: 'Hours', content: '9-5' }] });
+    assert.deepEqual(result, fakeGeneration);
+});
+
+test('generateReplyWithProvider: returns null (not a thrown error) when the provider throws', async () => {
+    const throwingProvider: AIProvider = {
+        name: 'broken',
+        execute: async () => { throw new Error('provider exploded'); },
+        healthCheck: async () => false,
+    };
+    const result = await generateReplyWithProvider(throwingProvider, { channel: 'EMAIL', subject: null, content: 'test', knowledge: [] });
+    assert.equal(result, null);
+});
+
+test('generateReplyWithProvider: returns null when the provider exceeds the timeout', async () => {
+    const slowProvider: AIProvider = {
+        name: 'slow',
+        execute: () => new Promise((resolve) => setTimeout(() => resolve('{}'), 200)),
+        healthCheck: async () => true,
+    };
+    const result = await generateReplyWithProvider(slowProvider, { channel: 'EMAIL', subject: null, content: 'test', knowledge: [] }, 20);
     assert.equal(result, null);
 });
