@@ -1,47 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GeminiProvider } from './gemini.ts';
-import type { IntakePayload } from '../interfaces.ts';
 
-const payload: IntakePayload = {
-    id: 'x', channel: 'form', sender: { id: 's1' },
-    content: { raw_text: 'Our production database is down, please help urgently' },
-    timestamp: new Date().toISOString(),
-};
-
-test('GeminiProvider: classify posts to the generateContent endpoint with the API key and parses the response', async (t) => {
+test('GeminiProvider: execute() posts to generateContent with system+user prompts and returns raw text', async (t) => {
     const originalFetch = global.fetch;
     let capturedUrl: string | undefined;
-    global.fetch = (async (url: string) => {
+    let capturedBody: Record<string, unknown> | undefined;
+    global.fetch = (async (url: string, init?: RequestInit) => {
         capturedUrl = url;
+        capturedBody = JSON.parse(init?.body as string);
         return {
             ok: true,
             json: async () => ({
-                candidates: [{
-                    content: {
-                        parts: [{
-                            text: JSON.stringify({
-                                phase: 'Support', category: 'Outage', priority: 'High',
-                                confidence_score: 0.95, detected_intent: 'reporting_issue',
-                                entities: { urgency_reason: 'production down' },
-                                suggested_actions: ['Page on-call'],
-                            }),
-                        }],
-                    },
-                }],
+                candidates: [{ content: { parts: [{ text: 'raw model text' }] } }],
             }),
         };
     }) as typeof fetch;
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new GeminiProvider({ apiKey: 'test-key', model: 'gemini-1.5-flash' });
-    const result = await provider.classify(payload);
+    const result = await provider.execute({ capability: 'classification', systemPrompt: 'sys', userPrompt: 'usr' });
 
     assert.ok(capturedUrl?.includes('gemini-1.5-flash:generateContent'));
     assert.ok(capturedUrl?.includes('key=test-key'));
-    assert.equal(result.phase, 'Support');
-    assert.equal(result.priority, 'High');
-    assert.equal(result.provider_meta.provider_name, 'gemini');
+    assert.equal((capturedBody?.systemInstruction as { parts: { text: string }[] }).parts[0].text, 'sys');
+    assert.equal((capturedBody?.contents as { parts: { text: string }[] }[])[0].parts[0].text, 'usr');
+    assert.equal(result, 'raw model text');
 });
 
 test('GeminiProvider: throws on a non-OK response', async (t) => {
@@ -50,7 +34,7 @@ test('GeminiProvider: throws on a non-OK response', async (t) => {
     t.after(() => { global.fetch = originalFetch; });
 
     const provider = new GeminiProvider({ apiKey: 'bad-key' });
-    await assert.rejects(() => provider.classify(payload), /Gemini request failed: 403/);
+    await assert.rejects(() => provider.execute({ capability: 'classification', systemPrompt: 's', userPrompt: 'u' }), /Gemini request failed: 403/);
 });
 
 test('GeminiProvider: healthCheck returns false on network error instead of throwing', async (t) => {
@@ -77,32 +61,4 @@ test('GeminiProvider: healthCheck hits the model metadata endpoint, not generate
 
 test('GeminiProvider: name is "gemini"', () => {
     assert.equal(new GeminiProvider({ apiKey: 'test-key' }).name, 'gemini');
-});
-
-test('GeminiProvider: throws when the model returns syntactically valid but wrong-shaped JSON', async (t) => {
-    const originalFetch = global.fetch;
-    global.fetch = (async () => ({
-        ok: true,
-        json: async () => ({
-            candidates: [{ content: { parts: [{ text: JSON.stringify({ foo: 'bar' }) }] } }],
-        }),
-    })) as unknown as typeof fetch;
-    t.after(() => { global.fetch = originalFetch; });
-
-    const provider = new GeminiProvider({ apiKey: 'test-key' });
-    await assert.rejects(() => provider.classify(payload), /invalid or missing "phase"/);
-});
-
-test('GeminiProvider: throws when the model response text is malformed JSON', async (t) => {
-    const originalFetch = global.fetch;
-    global.fetch = (async () => ({
-        ok: true,
-        json: async () => ({
-            candidates: [{ content: { parts: [{ text: '{not valid json' }] } }],
-        }),
-    })) as unknown as typeof fetch;
-    t.after(() => { global.fetch = originalFetch; });
-
-    const provider = new GeminiProvider({ apiKey: 'test-key' });
-    await assert.rejects(() => provider.classify(payload));
 });
