@@ -24,6 +24,7 @@ model Tenant {
   notifications    Notification[]
   work_item_activities WorkItemActivity[]
   ai_provider_configs AiProviderConfig[]
+  knowledge_items     KnowledgeItem[]
 
   @@map("tenants")
 }
@@ -362,6 +363,14 @@ model EmailMessage {
   // statuses[] webhook. Null for email (no read-receipt concept there).
   delivery_status      String?
 
+  // AI-authored reply metadata — null for every human-authored message.
+  // See lib/ai/run-triage-for-event.ts for what populates these.
+  author_type          String?  // 'AI' | null (human, the default)
+  ai_model             String?
+  ai_confidence        Float?
+  ai_knowledge_ids     Json?    // string[] of KnowledgeItem ids this reply cited
+  ai_policy_version    String?
+
   email_event EmailEvent        @relation(fields: [email_event_id], references: [id], onDelete: Cascade)
   attachments  EmailAttachment[]
 
@@ -389,6 +398,26 @@ model EmailAttachment {
   @@index([email_message_id])
   @@index([email_event_id])
   @@map("email_attachments")
+}
+
+model KnowledgeItem {
+  id               String    @id @default(uuid())
+  tenant_id        String
+  title            String
+  content          String
+  category         String
+  source           String?
+  status           String    @default("DRAFT") // DRAFT | APPROVED | ARCHIVED
+  version          Int       @default(1)
+  last_reviewed_at DateTime?
+  approved_by      String?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id, status])
+  @@map("knowledge_items")
 }
 
 // Real, triggered notifications — created server-side when something
