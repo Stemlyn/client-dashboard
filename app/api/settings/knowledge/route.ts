@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { getSessionUser } from '@/core/auth/session';
+import { requireRole, ForbiddenError } from '@/core/auth/rbac';
 
 /** GET /api/settings/knowledge — list this tenant's knowledge items, any status. */
 export async function GET() {
@@ -7,6 +8,14 @@ export async function GET() {
         const sessionUser = await getSessionUser();
         if (!sessionUser || !sessionUser.tenant_id) {
             return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        try {
+            requireRole(sessionUser.role, ['SUPER_ADMIN']);
+        } catch (error) {
+            if (error instanceof ForbiddenError) {
+                return Response.json({ error: error.message }, { status: 403 });
+            }
+            throw error;
         }
 
         const items = await prisma.knowledgeItem.findMany({
@@ -27,6 +36,14 @@ export async function POST(request: Request) {
         const sessionUser = await getSessionUser();
         if (!sessionUser || !sessionUser.tenant_id) {
             return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        try {
+            requireRole(sessionUser.role, ['SUPER_ADMIN']);
+        } catch (error) {
+            if (error instanceof ForbiddenError) {
+                return Response.json({ error: error.message }, { status: 403 });
+            }
+            throw error;
         }
 
         const body = await request.json();

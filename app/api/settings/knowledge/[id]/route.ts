@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { getSessionUser } from '@/core/auth/session';
+import { requireRole, ForbiddenError } from '@/core/auth/rbac';
 
 const VALID_STATUSES = new Set(['DRAFT', 'APPROVED', 'ARCHIVED']);
 
@@ -12,6 +13,14 @@ export async function PATCH(
         const sessionUser = await getSessionUser();
         if (!sessionUser || !sessionUser.tenant_id) {
             return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        try {
+            requireRole(sessionUser.role, ['SUPER_ADMIN']);
+        } catch (error) {
+            if (error instanceof ForbiddenError) {
+                return Response.json({ error: error.message }, { status: 403 });
+            }
+            throw error;
         }
         const { id } = await params;
 
@@ -59,6 +68,14 @@ export async function DELETE(
         const sessionUser = await getSessionUser();
         if (!sessionUser || !sessionUser.tenant_id) {
             return Response.json({ error: 'Not authenticated' }, { status: 401 });
+        }
+        try {
+            requireRole(sessionUser.role, ['SUPER_ADMIN']);
+        } catch (error) {
+            if (error instanceof ForbiddenError) {
+                return Response.json({ error: error.message }, { status: 403 });
+            }
+            throw error;
         }
         const { id } = await params;
 
