@@ -23,6 +23,11 @@ const MIN_CONFIDENCE = 0.8;
  * types are erased at runtime, so a bad cast or a caller bug must still fail
  * closed to HUMAN_REQUIRED rather than silently reading as falsy/safe.
  *
+ * Also hard-denies when the classification came from the Mock (development)
+ * provider — Mock's output is deterministic but fabricated (not real
+ * inference), so it must never be treated as customer-safe just because it
+ * reports high confidence and clean risk flags.
+ *
  * `reason` reflects only the first-detected trigger (short-circuit on first
  * match); when multiple conditions are true simultaneously, the others are
  * not listed. This is a deliberate simplification, not a gap — the decision
@@ -36,6 +41,9 @@ export function decideFromClassification(classification: Classification): Policy
     if (risk.legalCommitment !== false) return { decision: 'HUMAN_REQUIRED', reason: 'legal commitment risk flag set' };
     if (risk.securityAction !== false) return { decision: 'HUMAN_REQUIRED', reason: 'security action risk flag set' };
     if (risk.contractChange !== false) return { decision: 'HUMAN_REQUIRED', reason: 'contract change risk flag set' };
+    if (classification.provider_meta.provider_name === 'mock') {
+        return { decision: 'HUMAN_REQUIRED', reason: 'active provider is Mock (development) — autonomous sending is disabled for non-production providers' };
+    }
     if (priority !== 'HIGH' && priority !== 'MEDIUM' && priority !== 'LOW') {
         return { decision: 'HUMAN_REQUIRED', reason: `priority is ${priority}` };
     }

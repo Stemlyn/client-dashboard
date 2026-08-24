@@ -131,6 +131,16 @@ test('an ambiguous/malformed risk flag (not strictly false) fails closed to HUMA
     assert.equal(decideFromClassification(c).decision, 'HUMAN_REQUIRED');
 });
 
+test('a classification produced by the Mock (development) provider hard-denies regardless of confidence — Mock output is fabricated, not real inference', () => {
+    const c = baseClassification({
+        confidence: 0.99,
+        provider_meta: { provider_name: 'mock', latency_ms: 1 },
+    });
+    const result = decideFromClassification(c);
+    assert.equal(result.decision, 'HUMAN_REQUIRED');
+    assert.match(result.reason, /mock/i);
+});
+
 test('an unrecognized priority value fails closed to HUMAN_REQUIRED', () => {
     const c = baseClassification({ priority: 'UNKNOWN' as unknown as Classification['priority'] });
     assert.equal(decideFromClassification(c).decision, 'HUMAN_REQUIRED');
