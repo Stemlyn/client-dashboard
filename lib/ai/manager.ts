@@ -7,6 +7,7 @@ import { GeminiProvider } from './providers/gemini.ts';
 import { GroqProvider } from './providers/groq.ts';
 import { NoOpProvider } from './providers/noop.ts';
 import { classify } from './capabilities/classification.ts';
+import { assessRisk, type RiskAssessmentInput, type Classification } from './capabilities/risk-assessment.ts';
 
 const CLASSIFY_TIMEOUT_MS = 15_000;
 
@@ -103,6 +104,35 @@ export async function classifyWithProvider(
             };
         }
     }
+}
+
+/**
+ * Same timeout/fallback shape as classifyWithProvider, but the safe
+ * fallback here is `null` — there is no safe synthetic "risk
+ * assessment" to fabricate, and the caller (lib/ai/triage.ts) already
+ * treats a missing risk assessment as an immediate HUMAN_REQUIRED,
+ * matching the fail-closed philosophy this whole system is built on.
+ */
+export async function assessRiskWithProvider(
+    provider: AIProvider,
+    input: RiskAssessmentInput,
+    timeoutMs: number = CLASSIFY_TIMEOUT_MS
+): Promise<Classification | null> {
+    try {
+        return await withTimeout(assessRisk(provider, input), timeoutMs);
+    } catch (error) {
+        console.error(`AI provider "${provider.name}" failed during risk assessment:`, error);
+        return null;
+    }
+}
+
+/**
+ * DB-fetching wrapper — same untested-by-design shape as
+ * classifyWithFallback below it.
+ */
+export async function assessRiskWithFallback(tenantId: string, input: RiskAssessmentInput): Promise<Classification | null> {
+    const provider = await getActiveProvider(tenantId);
+    return assessRiskWithProvider(provider, input);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProvider, classifyWithProvider } from './manager.ts';
+import { buildProvider, classifyWithProvider, assessRiskWithProvider } from './manager.ts';
 import type { AIProvider, IntakePayload } from './interfaces.ts';
 
 const payload: IntakePayload = {
@@ -111,4 +111,43 @@ test('classifyWithProvider: falls back to NoOp result when the provider exceeds 
     };
     const result = await classifyWithProvider(slowProvider, payload, 20);
     assert.deepEqual(result, EXPECTED_NOOP_RESULT);
+});
+
+test('assessRiskWithProvider: returns the real Classification on success', async () => {
+    const rawModelOutput = {
+        intent: 'SUPPORT', priority: 'LOW', sentiment: 'NEUTRAL',
+        urgency: 'LOW', customerImpact: 'LOW', revenueRelevance: 'LOW',
+        confidence: 0.9,
+        risk: { level: 'LOW', criticality: 'LOW', financialCommitment: false, legalCommitment: false, securityAction: false, complaint: false, contractChange: false },
+    };
+    const fakeProvider: AIProvider = {
+        name: 'fake',
+        execute: async () => JSON.stringify(rawModelOutput),
+        healthCheck: async () => true,
+    };
+    const result = await assessRiskWithProvider(fakeProvider, { channel: 'EMAIL', subject: null, content: 'test' });
+    assert.equal(result?.intent, 'SUPPORT');
+    assert.equal(result?.confidence, 0.9);
+    assert.deepEqual(result?.risk, rawModelOutput.risk);
+    assert.equal(result?.provider_meta.provider_name, 'fake');
+});
+
+test('assessRiskWithProvider: returns null (not a thrown error) when the provider throws', async () => {
+    const throwingProvider: AIProvider = {
+        name: 'broken',
+        execute: async () => { throw new Error('provider exploded'); },
+        healthCheck: async () => false,
+    };
+    const result = await assessRiskWithProvider(throwingProvider, { channel: 'EMAIL', subject: null, content: 'test' });
+    assert.equal(result, null);
+});
+
+test('assessRiskWithProvider: returns null when the provider exceeds the timeout', async () => {
+    const slowProvider: AIProvider = {
+        name: 'slow',
+        execute: () => new Promise((resolve) => setTimeout(() => resolve('{}'), 200)),
+        healthCheck: async () => true,
+    };
+    const result = await assessRiskWithProvider(slowProvider, { channel: 'EMAIL', subject: null, content: 'test' }, 20);
+    assert.equal(result, null);
 });
