@@ -2,24 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NoOpProvider } from './noop.ts';
 
-test('NoOpProvider: always returns the same safe fallback result', async () => {
+test('NoOpProvider: execute() returns a safe "no result" marker for any capability', async () => {
     const provider = new NoOpProvider();
-    const result = await provider.classify({
-        id: 'x', channel: 'email',
-        sender: { id: 's1' },
-        content: { raw_text: 'anything at all' },
-        timestamp: new Date().toISOString(),
-    });
-    assert.deepEqual(result, {
-        phase: 'General Communications',
-        category: 'unclassified',
-        priority: 'Medium',
-        confidence_score: 0,
-        detected_intent: 'unknown',
-        entities: {},
-        suggested_actions: ['Route to a human for review'],
-        provider_meta: { provider_name: 'none', latency_ms: 0 },
-    });
+    const result = await provider.execute({ capability: 'classification', systemPrompt: 's', userPrompt: 'u' });
+    assert.equal(result, 'null');
+});
+
+test('NoOpProvider: execute() ignores capability — same marker for risk_assessment', async () => {
+    const provider = new NoOpProvider();
+    const result = await provider.execute({ capability: 'risk_assessment', systemPrompt: 's', userPrompt: 'u' });
+    assert.equal(result, 'null');
+});
+
+test('NoOpProvider: execute() ignores capability — same marker for reply_generation', async () => {
+    const provider = new NoOpProvider();
+    const result = await provider.execute({ capability: 'reply_generation', systemPrompt: 's', userPrompt: 'u' });
+    assert.equal(result, 'null');
 });
 
 test('NoOpProvider: name is "none"', () => {

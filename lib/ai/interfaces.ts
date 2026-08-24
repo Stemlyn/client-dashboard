@@ -35,8 +35,25 @@ export interface ClassificationResult {
     };
 }
 
+export type AICapability = 'classification' | 'risk_assessment' | 'reply_generation';
+
+export interface ModelExecutionRequest {
+    capability: AICapability;
+    systemPrompt: string;
+    userPrompt: string;
+    timeoutMs?: number;
+}
+
+/**
+ * Normalized model execution — the provider's ONLY job is "send this
+ * prompt to my vendor's API, return the raw text response." It never
+ * knows what STEMLYN is asking for; that's the AI Capability Services'
+ * job (lib/ai/capabilities/). `capability` exists purely for Mock/NoOp
+ * to stay realistic without a network call — the 3 real network
+ * providers (Ollama/Gemini/Groq) ignore it entirely.
+ */
 export interface AIProvider {
     readonly name: string;
-    classify(payload: IntakePayload): Promise<ClassificationResult>;
+    execute(request: ModelExecutionRequest): Promise<string>;
     healthCheck(): Promise<boolean>;
 }

@@ -45,7 +45,7 @@ const SETTINGS_NAV: SettingsNavGroup[] = [
         roles: ['SUPER_ADMIN'], // matches the actual API guard on /api/settings/ai-providers — ORG_ADMIN would 403
         items: [
             { name: 'AI Provider & Models', href: '/settings/ai' },
-            { name: 'Knowledge Base' },
+            { name: 'Knowledge Base', href: '/settings/knowledge' },
             { name: 'Behavior & Correction Rules' },
             { name: 'Grounding & Safety Guardrails' },
         ],

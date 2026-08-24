@@ -6,6 +6,9 @@ import { OllamaProvider } from './providers/ollama.ts';
 import { GeminiProvider } from './providers/gemini.ts';
 import { GroqProvider } from './providers/groq.ts';
 import { NoOpProvider } from './providers/noop.ts';
+import { classify } from './capabilities/classification.ts';
+import { assessRisk, type RiskAssessmentInput, type Classification } from './capabilities/risk-assessment.ts';
+import { generateReply, type ReplyGenerationInput, type GenerationResult } from './capabilities/reply-generation.ts';
 
 const CLASSIFY_TIMEOUT_MS = 15_000;
 
@@ -84,11 +87,78 @@ export async function classifyWithProvider(
     timeoutMs: number = CLASSIFY_TIMEOUT_MS
 ): Promise<ClassificationResult> {
     try {
-        return await withTimeout(provider.classify(payload), timeoutMs);
+        return await withTimeout(classify(provider, payload), timeoutMs);
     } catch (error) {
         console.error(`AI provider "${provider.name}" failed, falling back to NoOp:`, error);
-        return new NoOpProvider().classify(payload);
+        try {
+            return await classify(new NoOpProvider(), payload);
+        } catch {
+            return {
+                phase: 'General Communications' as const,
+                category: 'unclassified',
+                priority: 'Medium' as const,
+                confidence_score: 0,
+                detected_intent: 'unknown',
+                entities: {},
+                suggested_actions: ['Route to a human for review'],
+                provider_meta: { provider_name: 'none', latency_ms: 0 },
+            };
+        }
     }
+}
+
+/**
+ * Same timeout/fallback shape as classifyWithProvider, but the safe
+ * fallback here is `null` — there is no safe synthetic "risk
+ * assessment" to fabricate, and the caller (lib/ai/triage.ts) already
+ * treats a missing risk assessment as an immediate HUMAN_REQUIRED,
+ * matching the fail-closed philosophy this whole system is built on.
+ */
+export async function assessRiskWithProvider(
+    provider: AIProvider,
+    input: RiskAssessmentInput,
+    timeoutMs: number = CLASSIFY_TIMEOUT_MS
+): Promise<Classification | null> {
+    try {
+        return await withTimeout(assessRisk(provider, input), timeoutMs);
+    } catch (error) {
+        console.error(`AI provider "${provider.name}" failed during risk assessment:`, error);
+        return null;
+    }
+}
+
+/**
+ * DB-fetching wrapper — same untested-by-design shape as
+ * classifyWithFallback below it.
+ */
+export async function assessRiskWithFallback(tenantId: string, input: RiskAssessmentInput): Promise<Classification | null> {
+    const provider = await getActiveProvider(tenantId);
+    return assessRiskWithProvider(provider, input);
+}
+
+/**
+ * Same timeout/fallback shape as assessRiskWithProvider: `null` on any
+ * failure, no synthetic fallback reply is ever fabricated. The caller
+ * (triage.ts) already treats a missing generation result as
+ * HUMAN_REQUIRED.
+ */
+export async function generateReplyWithProvider(
+    provider: AIProvider,
+    input: ReplyGenerationInput,
+    timeoutMs: number = CLASSIFY_TIMEOUT_MS
+): Promise<GenerationResult | null> {
+    try {
+        return await withTimeout(generateReply(provider, input), timeoutMs);
+    } catch (error) {
+        console.error(`AI provider "${provider.name}" failed during reply generation:`, error);
+        return null;
+    }
+}
+
+/** DB-fetching wrapper — same untested-by-design shape as the others. */
+export async function generateReplyWithFallback(tenantId: string, input: ReplyGenerationInput): Promise<GenerationResult | null> {
+    const provider = await getActiveProvider(tenantId);
+    return generateReplyWithProvider(provider, input);
 }
 
 /**
