@@ -1,12 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildProvider, classifyWithProvider } from './manager.ts';
-import type { AIProvider, IntakePayload, ClassificationResult } from './interfaces.ts';
+import type { AIProvider, IntakePayload } from './interfaces.ts';
 
 const payload: IntakePayload = {
     id: 'x', channel: 'email', sender: { id: 's1' },
     content: { raw_text: 'test message' },
     timestamp: new Date().toISOString(),
+};
+
+const EXPECTED_NOOP_RESULT = {
+    phase: 'General Communications',
+    category: 'unclassified',
+    priority: 'Medium',
+    confidence_score: 0,
+    detected_intent: 'unknown',
+    entities: {},
+    suggested_actions: ['Route to a human for review'],
+    provider_meta: { provider_name: 'none', latency_ms: 0 },
 };
 
 test('buildProvider: null config returns NoOpProvider', () => {
@@ -63,37 +74,41 @@ test('buildProvider: "groq" with a corrupted stored key falls back to NoOpProvid
 });
 
 test('classifyWithProvider: returns the real provider result on success', async () => {
-    const fakeResult: ClassificationResult = {
-        phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium', confidence_score: 0.9,
-        detected_intent: 'purchase_interest', entities: {}, suggested_actions: [],
-        provider_meta: { provider_name: 'fake', latency_ms: 5 },
-    };
     const fakeProvider: AIProvider = {
         name: 'fake',
-        classify: async () => fakeResult,
+        execute: async () => JSON.stringify({
+            phase: 'Leads', category: 'Sales Inquiry', priority: 'Medium', confidence_score: 0.9,
+            detected_intent: 'purchase_interest', entities: {}, suggested_actions: [],
+        }),
         healthCheck: async () => true,
     };
     const result = await classifyWithProvider(fakeProvider, payload);
-    assert.deepEqual(result, fakeResult);
+    assert.equal(result.phase, 'Leads');
+    assert.equal(result.category, 'Sales Inquiry');
+    assert.equal(result.priority, 'Medium');
+    assert.equal(result.confidence_score, 0.9);
+    assert.equal(result.detected_intent, 'purchase_interest');
+    assert.deepEqual(result.entities, {});
+    assert.deepEqual(result.suggested_actions, []);
+    assert.equal(result.provider_meta.provider_name, 'fake');
 });
 
 test('classifyWithProvider: falls back to NoOp result when the provider throws', async () => {
     const throwingProvider: AIProvider = {
         name: 'broken',
-        classify: async () => { throw new Error('provider exploded'); },
+        execute: async () => { throw new Error('provider exploded'); },
         healthCheck: async () => false,
     };
     const result = await classifyWithProvider(throwingProvider, payload);
-    assert.equal(result.provider_meta.provider_name, 'none');
-    assert.equal(result.phase, 'General Communications');
+    assert.deepEqual(result, EXPECTED_NOOP_RESULT);
 });
 
 test('classifyWithProvider: falls back to NoOp result when the provider exceeds the timeout', async () => {
     const slowProvider: AIProvider = {
         name: 'slow',
-        classify: () => new Promise((resolve) => setTimeout(() => resolve({} as ClassificationResult), 200)),
+        execute: () => new Promise((resolve) => setTimeout(() => resolve('{}'), 200)),
         healthCheck: async () => true,
     };
     const result = await classifyWithProvider(slowProvider, payload, 20);
-    assert.equal(result.provider_meta.provider_name, 'none');
+    assert.deepEqual(result, EXPECTED_NOOP_RESULT);
 });

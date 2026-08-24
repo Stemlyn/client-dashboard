@@ -6,6 +6,7 @@ import { OllamaProvider } from './providers/ollama.ts';
 import { GeminiProvider } from './providers/gemini.ts';
 import { GroqProvider } from './providers/groq.ts';
 import { NoOpProvider } from './providers/noop.ts';
+import { classify } from './capabilities/classification.ts';
 
 const CLASSIFY_TIMEOUT_MS = 15_000;
 
@@ -84,10 +85,23 @@ export async function classifyWithProvider(
     timeoutMs: number = CLASSIFY_TIMEOUT_MS
 ): Promise<ClassificationResult> {
     try {
-        return await withTimeout(provider.classify(payload), timeoutMs);
+        return await withTimeout(classify(provider, payload), timeoutMs);
     } catch (error) {
         console.error(`AI provider "${provider.name}" failed, falling back to NoOp:`, error);
-        return new NoOpProvider().classify(payload);
+        try {
+            return await classify(new NoOpProvider(), payload);
+        } catch {
+            return {
+                phase: 'General Communications' as const,
+                category: 'unclassified',
+                priority: 'Medium' as const,
+                confidence_score: 0,
+                detected_intent: 'unknown',
+                entities: {},
+                suggested_actions: ['Route to a human for review'],
+                provider_meta: { provider_name: 'none', latency_ms: 0 },
+            };
+        }
     }
 }
 
