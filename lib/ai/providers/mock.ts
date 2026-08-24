@@ -1,12 +1,13 @@
-import type { AIProvider, IntakePayload, ClassificationResult } from '../interfaces';
+import type { AIProvider, ModelExecutionRequest } from '../interfaces';
 
 const URGENCY_PATTERN = /\b(urgent|asap|immediately|critical|down|emergency)\b/i;
 const CAREERS_PATTERN = /\b(career|careers|resume|cv|hiring|job opening|job application|open position|apply for)\b/i;
 const SALES_PATTERN = /\b(price|pricing|demo|quote|purchase|buy|trial)\b/i;
 const SUPPORT_PATTERN = /\b(bug|broken|refund|complaint|error|not working|issue)\b/i;
+const COMPLAINT_PATTERN = /\b(complain|complaint|nobody has helped|still unresolved|three times)\b/i;
 
 interface MockClassification {
-    phase: ClassificationResult['phase'];
+    phase: 'Leads' | 'Support' | 'General Communications';
     category: string;
     detected_intent: string;
     suggested_actions: string[];
@@ -45,11 +46,88 @@ function classifyText(text: string): MockClassification {
     };
 }
 
+function mockClassify(userPrompt: string): string {
+    const isUrgent = URGENCY_PATTERN.test(userPrompt);
+    const classification = classifyText(userPrompt);
+    const priority = isUrgent ? 'High' : classification.phase === 'Leads' ? 'Medium' : 'Low';
+
+    return JSON.stringify({
+        phase: classification.phase,
+        category: classification.category,
+        priority,
+        confidence_score: 0.75,
+        detected_intent: classification.detected_intent,
+        entities: isUrgent ? { urgency_reason: 'Detected urgency keyword in message' } : {},
+        suggested_actions: classification.suggested_actions,
+    });
+}
+
+function mockAssessRisk(userPrompt: string): string {
+    const isComplaint = COMPLAINT_PATTERN.test(userPrompt);
+    const classification = classifyText(userPrompt);
+    const intent = classification.phase === 'Leads' ? 'LEAD' : classification.phase === 'General Communications' ? 'GENERAL' : isComplaint ? 'COMPLAINT' : 'SUPPORT';
+
+    return JSON.stringify({
+        intent,
+        priority: isComplaint ? 'HIGH' : 'MEDIUM',
+        sentiment: isComplaint ? 'NEGATIVE' : 'NEUTRAL',
+        urgency: isComplaint ? 'HIGH' : 'LOW',
+        customerImpact: isComplaint ? 'HIGH' : 'LOW',
+        revenueRelevance: intent === 'LEAD' ? 'MEDIUM' : 'LOW',
+        confidence: 0.9,
+        risk: {
+            level: isComplaint ? 'HIGH' : 'LOW',
+            criticality: isComplaint ? 'HIGH' : 'LOW',
+            financialCommitment: false,
+            legalCommitment: false,
+            securityAction: false,
+            complaint: isComplaint,
+            contractChange: false,
+        },
+    });
+}
+
+function mockGenerateReply(userPrompt: string): string {
+    const idMatch = userPrompt.match(/\[([^\]]+)\]/);
+    const knowledgeId = idMatch ? idMatch[1] : null;
+
+    if (!knowledgeId) {
+        return JSON.stringify({
+            replyText: '',
+            sourceKnowledgeIds: [],
+            claims: {
+                financialCommitment: false,
+                refundPromise: false,
+                discountOffer: false,
+                legalCommitment: false,
+                securityAction: false,
+                contractChange: false,
+            },
+        });
+    }
+
+    return JSON.stringify({
+        replyText: `Thanks for reaching out — based on our records: ${knowledgeId} covers this. Let us know if you need anything else.`,
+        sourceKnowledgeIds: [knowledgeId],
+        claims: {
+            financialCommitment: false,
+            refundPromise: false,
+            discountOffer: false,
+            legalCommitment: false,
+            securityAction: false,
+            contractChange: false,
+        },
+    });
+}
+
 /**
  * Deterministic, no network call — same input always produces the same
- * output. Used for local development and as a safe thing to activate
- * before anyone configures a real provider, so the rest of the app has
- * something realistic to react to without Ollama/Gemini/Groq running.
+ * output, for every capability. Used for local development and as a
+ * safe thing to activate before anyone configures a real provider, so
+ * the rest of the app has something realistic to react to. Mock is the
+ * one provider that reads `capability` — the 4 others either ignore it
+ * (NoOp) or genuinely can't see it (the 3 network providers never
+ * receive STEMLYN-specific fields at all, see their own files).
  */
 export class MockProvider implements AIProvider {
     readonly name = 'mock';
@@ -59,34 +137,19 @@ export class MockProvider implements AIProvider {
         this.latencyMs = options.latencyMs ?? 200;
     }
 
-    async classify(payload: IntakePayload): Promise<ClassificationResult> {
-        const start = Date.now();
+    async execute(request: ModelExecutionRequest): Promise<string> {
         if (this.latencyMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
         }
 
-        const text = payload.content.raw_text;
-        const isUrgent = URGENCY_PATTERN.test(text);
-        const classification = classifyText(text);
-        const priority: ClassificationResult['priority'] = isUrgent
-            ? 'High'
-            : classification.phase === 'Leads'
-                ? 'Medium'
-                : 'Low';
-
-        return {
-            phase: classification.phase,
-            category: classification.category,
-            priority,
-            confidence_score: 0.75,
-            detected_intent: classification.detected_intent,
-            entities: isUrgent ? { urgency_reason: 'Detected urgency keyword in message' } : {},
-            suggested_actions: classification.suggested_actions,
-            provider_meta: {
-                provider_name: 'mock',
-                latency_ms: Date.now() - start,
-            },
-        };
+        switch (request.capability) {
+            case 'classification':
+                return mockClassify(request.userPrompt);
+            case 'risk_assessment':
+                return mockAssessRisk(request.userPrompt);
+            case 'reply_generation':
+                return mockGenerateReply(request.userPrompt);
+        }
     }
 
     async healthCheck(): Promise<boolean> {
