@@ -105,7 +105,7 @@ export async function ingestInboundWhatsApp(tenantId: string, params: IngestWhat
     }
     const contentWithMediaNote = attachment ? content : message.media ? `${content} (attachment unavailable)` : content;
 
-    const openTicket = await prisma.emailEvent.findFirst({
+    let openTicket = await prisma.emailEvent.findFirst({
         where: {
             tenant_id: tenantId,
             channel: 'WHATSAPP',
@@ -147,9 +147,11 @@ export async function ingestInboundWhatsApp(tenantId: string, params: IngestWhat
 
         // A new inbound message on an already-responded ticket means the
         // conversation is active again — bring it back into the working
-        // queue instead of leaving it parked under a stale status.
+        // queue instead of leaving it parked under a stale status. Reread
+        // into openTicket so the object this function returns reflects
+        // the update, not the pre-update snapshot fetched above.
         if (openTicket.current_state === 'responded') {
-            await prisma.emailEvent.update({ where: { id: openTicket.id }, data: { current_state: 'needs_attention' } });
+            openTicket = await prisma.emailEvent.update({ where: { id: openTicket.id }, data: { current_state: 'needs_attention' } });
         }
 
         // Deliberately NOT converted to getSessionUser() — this is a fallback
