@@ -126,6 +126,9 @@ export async function PATCH(
 
         const editingDetails = Object.keys(body).some((key) => CONNECTION_DETAIL_FIELDS.has(key));
         if (editingDetails) {
+            if (existing.auth_type !== 'IMAP_SMTP') {
+                return Response.json({ error: 'IMAP/SMTP detail fields cannot be edited on a Microsoft Graph connection' }, { status: 400 });
+            }
             if ('email_address' in body) {
                 if (!body.email_address) {
                     return Response.json({ error: 'email_address cannot be empty' }, { status: 400 });
@@ -139,7 +142,7 @@ export async function PATCH(
             const nextImapUsername = 'imap_username' in body ? body.imap_username : existing.imap_username;
             const nextImapPassword: string = body.imap_password
                 ? body.imap_password
-                : decryptSecret(existing.imap_password_encrypted);
+                : decryptSecret(existing.imap_password_encrypted!);
 
             if (!nextImapHost || !nextImapPort || !nextImapUsername || !nextImapPassword) {
                 return Response.json({ error: 'IMAP host/port/username/password are required' }, { status: 400 });

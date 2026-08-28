@@ -26,13 +26,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if ('error' in ownership) return ownership.error;
         const { connection } = ownership;
 
+        if (connection.auth_type !== 'IMAP_SMTP') {
+            return Response.json({ error: 'This connection is not an IMAP/SMTP connection — folder discovery is IMAP-only' }, { status: 400 });
+        }
+
         const client = new ImapFlow({
-            host: connection.imap_host,
-            port: connection.imap_port,
+            host: connection.imap_host!,
+            port: connection.imap_port!,
             secure: connection.imap_encryption !== 'NONE',
             auth: {
-                user: connection.imap_username,
-                pass: decryptSecret(connection.imap_password_encrypted),
+                user: connection.imap_username!,
+                pass: decryptSecret(connection.imap_password_encrypted!),
             },
             logger: false,
         });

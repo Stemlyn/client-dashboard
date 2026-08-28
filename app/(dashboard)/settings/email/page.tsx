@@ -15,8 +15,9 @@ interface RealConnection {
     purpose: string | null;
     last_error: string | null;
     last_synced_at: string | null;
-    imap_host: string;
-    imap_port: number;
+    auth_type: 'IMAP_SMTP' | 'MS_GRAPH_APP';
+    imap_host: string | null;
+    imap_port: number | null;
     created_at: string;
 }
 
@@ -27,11 +28,12 @@ const STATUS_META: Record<RealConnection['status'], { icon: React.ElementType; l
     PENDING: { icon: Clock, label: 'Pending', color: 'text-amber-500' },
 };
 
-const KNOWN_PURPOSES = ['GENERAL', 'RECOVERY', 'SUPPORT', 'SALES'] as const;
+const KNOWN_PURPOSES = ['GENERAL', 'RECOVERY', 'SUPPORT', 'INFO', 'SALES'] as const;
 const PURPOSE_LABEL: Record<string, string> = {
     GENERAL: 'General',
     RECOVERY: 'Recovery & Security',
     SUPPORT: 'Support',
+    INFO: 'Info',
     SALES: 'Sales',
 };
 
@@ -196,7 +198,9 @@ export default function EmailConnectionsPage() {
                                         </span>
                                     </div>
                                     <span className="text-sm text-zinc-400">{conn.email_address}</span>
-                                    <span className="text-xs text-zinc-600">{conn.imap_host}:{conn.imap_port}</span>
+                                    <span className="text-xs text-zinc-600">
+                                        {conn.auth_type === 'MS_GRAPH_APP' ? 'Microsoft Graph' : `${conn.imap_host}:${conn.imap_port}`}
+                                    </span>
                                     <div className={cn('flex items-center gap-1.5 text-xs font-medium mt-1', meta.color)}>
                                         <Icon size={14} />
                                         {meta.label}
@@ -230,19 +234,23 @@ export default function EmailConnectionsPage() {
                                             {actingOn === conn.id ? 'Syncing…' : 'Sync Now'}
                                         </button>
                                     )}
-                                    <button
-                                        onClick={() => handleTest(conn.id)}
-                                        disabled={actingOn === conn.id}
-                                        className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-800 transition-colors disabled:opacity-50"
-                                    >
-                                        {actingOn === conn.id ? 'Testing…' : 'Test Connection'}
-                                    </button>
-                                    <Link
-                                        href={`/settings/email/${conn.id}/edit`}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-800 transition-colors"
-                                    >
-                                        <Pencil size={12} /> Edit
-                                    </Link>
+                                    {conn.auth_type !== 'MS_GRAPH_APP' && (
+                                        <button
+                                            onClick={() => handleTest(conn.id)}
+                                            disabled={actingOn === conn.id}
+                                            className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-800 transition-colors disabled:opacity-50"
+                                        >
+                                            {actingOn === conn.id ? 'Testing…' : 'Test Connection'}
+                                        </button>
+                                    )}
+                                    {conn.auth_type !== 'MS_GRAPH_APP' && (
+                                        <Link
+                                            href={`/settings/email/${conn.id}/edit`}
+                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-800 transition-colors"
+                                        >
+                                            <Pencil size={12} /> Edit
+                                        </Link>
+                                    )}
                                     {conn.status === 'DISCONNECTED' ? (
                                         <button
                                             onClick={() => handleSetStatus(conn.id, 'CONNECTED')}

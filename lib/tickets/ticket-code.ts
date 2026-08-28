@@ -1,18 +1,19 @@
-export type TicketCategory = 'SALES' | 'LEAD' | 'SUPPORT' | 'COMPLAINT';
+export type TicketCategory = 'SALES' | 'LEAD' | 'SUPPORT' | 'COMPLAINT' | 'INFO';
 
-export const TICKET_CATEGORIES: TicketCategory[] = ['SALES', 'LEAD', 'SUPPORT', 'COMPLAINT'];
+export const TICKET_CATEGORIES: TicketCategory[] = ['SALES', 'LEAD', 'SUPPORT', 'COMPLAINT', 'INFO'];
 
 const CATEGORY_CODE: Record<TicketCategory, string> = {
     SALES: 'SALES',
     LEAD: 'LEAD',
     SUPPORT: 'SUPP',
     COMPLAINT: 'COMP',
+    INFO: 'INFO',
 };
 
 const HASH_WIDTH = 4;
 
 export function isTicketCategory(value: string | null | undefined): value is TicketCategory {
-    return value === 'SALES' || value === 'LEAD' || value === 'SUPPORT' || value === 'COMPLAINT';
+    return value === 'SALES' || value === 'LEAD' || value === 'SUPPORT' || value === 'COMPLAINT' || value === 'INFO';
 }
 
 /**

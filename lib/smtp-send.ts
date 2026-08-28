@@ -56,14 +56,23 @@ export async function sendViaConnectedMailbox(
         return { sent: false, error: 'No connected mailbox — add one in Settings → Email → Connections.' };
     }
 
+    // A Microsoft 365 shared mailbox has no SMTP credentials of its own —
+    // dispatch to the Graph API path instead. Every caller of this
+    // function keeps working unchanged; this is the one place that
+    // knows which connection type it resolved to.
+    if (connection.auth_type === 'MS_GRAPH_APP') {
+        const { sendViaGraphMailbox } = await import('./graph-mail-send.ts');
+        return sendViaGraphMailbox(tenantId, connection.email_address, params);
+    }
+
     try {
         const transporter = nodemailer.createTransport({
-            host: connection.smtp_host,
-            port: connection.smtp_port,
+            host: connection.smtp_host!,
+            port: connection.smtp_port!,
             secure: connection.smtp_port === 465,
             auth: {
-                user: connection.smtp_username,
-                pass: decryptSecret(connection.smtp_password_encrypted),
+                user: connection.smtp_username!,
+                pass: decryptSecret(connection.smtp_password_encrypted!),
             },
         });
 

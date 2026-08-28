@@ -133,12 +133,12 @@ export async function pollConnection(connectionId: string): Promise<PollResult> 
         }
 
         const client = new ImapFlow({
-            host: connection.imap_host,
-            port: connection.imap_port,
+            host: connection.imap_host!,
+            port: connection.imap_port!,
             secure: connection.imap_encryption !== 'NONE',
             auth: {
-                user: connection.imap_username,
-                pass: decryptSecret(connection.imap_password_encrypted),
+                user: connection.imap_username!,
+                pass: decryptSecret(connection.imap_password_encrypted!),
             },
             logger: false,
         });
@@ -223,7 +223,12 @@ export async function pollConnection(connectionId: string): Promise<PollResult> 
 
 export async function pollAllConnections(tenantId?: string): Promise<PollResult[]> {
     const connections = await prisma.emailConnection.findMany({
-        where: { status: 'CONNECTED', ...(tenantId ? { tenant_id: tenantId } : {}) },
+        // auth_type filter added because MS_GRAPH_APP connections (see
+        // lib/graph-mail-poll.ts) are polled by an entirely separate code
+        // path — without this filter, a Graph connection would reach
+        // pollConnection() below and crash on the now-nullable IMAP
+        // fields it never populates.
+        where: { status: 'CONNECTED', auth_type: 'IMAP_SMTP', ...(tenantId ? { tenant_id: tenantId } : {}) },
     });
     const results: PollResult[] = [];
     for (const connection of connections) {

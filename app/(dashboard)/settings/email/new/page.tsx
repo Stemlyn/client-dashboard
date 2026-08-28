@@ -18,17 +18,18 @@ function NotConfiguredNotice() {
     return (
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-500 text-xs">
             <AlertCircle size={14} />
-            Not implemented yet — Google/Microsoft OAuth needs a cloud app registration before this can connect.
+            Not implemented yet — Google OAuth needs a cloud app registration before this can connect.
         </div>
     );
 }
 
-type Purpose = 'GENERAL' | 'RECOVERY' | 'SUPPORT' | 'SALES';
+type Purpose = 'GENERAL' | 'RECOVERY' | 'SUPPORT' | 'SALES' | 'INFO';
 
 const PURPOSES: { key: Purpose; label: string; hint: string }[] = [
     { key: 'GENERAL', label: 'General', hint: 'Default mailbox — used whenever no task-specific mailbox is set' },
     { key: 'RECOVERY', label: 'Recovery & Security', hint: 'Password resets and account verification codes send from here' },
     { key: 'SUPPORT', label: 'Support', hint: 'Customer support conversations send from here' },
+    { key: 'INFO', label: 'Info', hint: 'General information inquiries send from here' },
     { key: 'SALES', label: 'Sales', hint: 'Sales and lead conversations send from here' },
 ];
 
@@ -70,11 +71,42 @@ export default function AddEmailConnectionPage() {
     const [testing, setTesting] = useState(false);
     const [saving, setSaving] = useState(false);
     const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+    const [msEmailAddress, setMsEmailAddress] = useState('');
+    const [msDisplayName, setMsDisplayName] = useState('');
+    const [msPurpose, setMsPurpose] = useState<Purpose>('GENERAL');
+    const [msSaving, setMsSaving] = useState(false);
     const { showToast } = useToast();
     const router = useRouter();
 
     const notConnected = () =>
-        showToast('Not connected — Google/Microsoft OAuth is not set up yet.', 'error');
+        showToast('Not connected — Google OAuth is not set up yet.', 'error');
+
+    const handleMsSave = async () => {
+        setMsSaving(true);
+        try {
+            const res = await fetch('/api/settings/email-connections', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    auth_type: 'MS_GRAPH_APP',
+                    email_address: msEmailAddress,
+                    display_name: msDisplayName || undefined,
+                    purpose: msPurpose,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                showToast(data.error || 'Failed to connect shared mailbox', 'error');
+                return;
+            }
+            showToast('Shared mailbox connected.', 'success');
+            router.push('/settings/email');
+        } catch {
+            showToast('Network error while saving.', 'error');
+        } finally {
+            setMsSaving(false);
+        }
+    };
 
     const setField = (field: keyof ImapForm) => (e: React.ChangeEvent<HTMLInputElement>) => {
         setForm((prev) => ({ ...prev, [field]: e.target.value }));
@@ -174,17 +206,53 @@ export default function AddEmailConnectionPage() {
                 )}
 
                 {provider === 'MICROSOFT' && (
-                    <div className="flex flex-col gap-4 items-start">
+                    <div className="flex flex-col gap-5">
                         <p className="text-sm text-zinc-400">
-                            Sign in with a Microsoft 365 account to connect its mailbox.
+                            Connect a Microsoft 365 shared mailbox (e.g. support@yourcompany.com) —
+                            no password needed, this uses your organization&apos;s{' '}
+                            <a href="/settings/email/microsoft" className="text-emerald-400 hover:underline">
+                                Microsoft App Registration
+                            </a>.
                         </p>
-                        <NotConfiguredNotice />
+
+                        <Field label="Mailbox email address" placeholder="support@aitsun.in" type="email" value={msEmailAddress} onChange={(e) => setMsEmailAddress(e.target.value)} required />
+                        <Field label="Display name (optional)" placeholder="Support" value={msDisplayName} onChange={(e) => setMsDisplayName(e.target.value)} />
+
+                        <div className="flex flex-col gap-3">
+                            <span className="text-xs font-bold uppercase tracking-widest text-zinc-500">Sends as</span>
+                            <div className="grid grid-cols-2 gap-2">
+                                {PURPOSES.map((p) => (
+                                    <button
+                                        key={p.key}
+                                        type="button"
+                                        onClick={() => setMsPurpose(p.key)}
+                                        className={cn(
+                                            'flex flex-col items-start gap-0.5 text-left px-3 py-2.5 rounded-xl border transition-colors',
+                                            msPurpose === p.key
+                                                ? 'border-emerald-500/40 bg-emerald-500/5'
+                                                : 'border-zinc-800 hover:border-zinc-700'
+                                        )}
+                                    >
+                                        <span className={cn('text-sm font-medium', msPurpose === p.key ? 'text-emerald-400' : 'text-zinc-200')}>
+                                            {p.label}
+                                        </span>
+                                        <span className="text-xs text-zinc-500">{p.hint}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
                         <button
-                            onClick={notConnected}
-                            className="px-4 py-2 rounded-xl bg-zinc-50 text-zinc-950 font-bold text-sm hover:bg-zinc-200 transition-colors"
+                            onClick={handleMsSave}
+                            disabled={msSaving || !msEmailAddress}
+                            className="self-start px-4 py-2 rounded-xl bg-zinc-50 text-zinc-950 font-bold text-sm hover:bg-zinc-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            Connect with Microsoft
+                            {msSaving ? 'Connecting…' : 'Connect Shared Mailbox'}
                         </button>
+                        <p className="text-xs text-zinc-600">
+                            This is refused if your organization hasn&apos;t configured a working
+                            Microsoft App Registration yet.
+                        </p>
                     </div>
                 )}
 

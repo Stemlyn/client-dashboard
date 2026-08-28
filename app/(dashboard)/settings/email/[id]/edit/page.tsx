@@ -7,12 +7,13 @@ import { ArrowLeft, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/components/ui/dashboard-components';
 import { useToast } from '@/components/ui/toast';
 
-type Purpose = 'GENERAL' | 'RECOVERY' | 'SUPPORT' | 'SALES';
+type Purpose = 'GENERAL' | 'RECOVERY' | 'SUPPORT' | 'SALES' | 'INFO';
 
 const PURPOSES: { key: Purpose; label: string; hint: string }[] = [
     { key: 'GENERAL', label: 'General', hint: 'Default mailbox — used whenever no task-specific mailbox is set' },
     { key: 'RECOVERY', label: 'Recovery & Security', hint: 'Password resets and account verification codes send from here' },
     { key: 'SUPPORT', label: 'Support', hint: 'Customer support conversations send from here' },
+    { key: 'INFO', label: 'Info', hint: 'General information inquiries send from here' },
     { key: 'SALES', label: 'Sales', hint: 'Sales and lead conversations send from here' },
 ];
 

@@ -90,7 +90,7 @@ export interface EmailMessageEntry {
 export interface WorkItemSummary {
     id: string;
     ticketNumber: number | null;
-    category: 'SALES' | 'LEAD' | 'SUPPORT' | 'COMPLAINT' | null;
+    category: 'SALES' | 'LEAD' | 'SUPPORT' | 'COMPLAINT' | 'INFO' | null;
     ticketCode: string | null; // TKT-#### until categorized, then STM-{CATEGORY}-{code}
     priority: Priority;
     customerName: string;

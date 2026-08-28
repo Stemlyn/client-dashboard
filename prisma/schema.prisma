@@ -25,6 +25,7 @@ model Tenant {
   work_item_activities WorkItemActivity[]
   ai_provider_configs AiProviderConfig[]
   knowledge_items     KnowledgeItem[]
+  microsoft_app_registration MicrosoftAppRegistration?
 
   @@map("tenants")
 }
@@ -163,7 +164,7 @@ model EmailEvent {
   // Null until an agent manually assigns it — no automatic guessing. Once
   // set, the ticket's display code becomes category-coded (STM-SUPP-xxxx
   // instead of TKT-####) — see lib/tickets/ticket-code.ts. SALES | LEAD |
-  // SUPPORT | COMPLAINT.
+  // SUPPORT | COMPLAINT | INFO.
   category             String?
   // A manual SLA override takes over from the deadline-based calculation
   // entirely once set: the automatic RUNNING/MET/BREACHED computation is
@@ -248,24 +249,35 @@ model EmailConnection {
   display_name  String?
   status        String    @default("PENDING") // CONNECTED | ERROR | DISCONNECTED | PENDING
   // Which system task this mailbox sends as, e.g. RECOVERY | SUPPORT | SALES |
-  // GENERAL, or a free-text custom label. Null = general-purpose only (the
-  // fallback mailbox when no connection claims the requested purpose).
+  // INFO | GENERAL, or a free-text custom label. Null = general-purpose only
+  // (the fallback mailbox when no connection claims the requested purpose).
   purpose       String?
   last_error    String?
   last_synced_at DateTime?
   last_synced_uid Int?
 
-  imap_host       String
-  imap_port       Int
-  imap_encryption String
-  imap_username   String
-  imap_password_encrypted String
+  // IMAP_SMTP (default, every existing row) | MS_GRAPH_APP (a Microsoft 365
+  // shared mailbox reached via app-only Graph API access — no IMAP/SMTP
+  // credentials, see lib/graph-mail-poll.ts / lib/graph-mail-send.ts).
+  auth_type String @default("IMAP_SMTP")
 
-  smtp_host       String
-  smtp_port       Int
-  smtp_encryption String
-  smtp_username   String
-  smtp_password_encrypted String
+  // MS_GRAPH_APP only — Graph delta-query continuation token (the
+  // @odata.deltaLink from the last successful sync), the Graph-native
+  // equivalent of last_synced_uid. Null until the first successful sync.
+  graph_delta_link String?
+
+  // Required for IMAP_SMTP, always null for MS_GRAPH_APP.
+  imap_host       String?
+  imap_port       Int?
+  imap_encryption String?
+  imap_username   String?
+  imap_password_encrypted String?
+
+  smtp_host       String?
+  smtp_port       Int?
+  smtp_encryption String?
+  smtp_username   String?
+  smtp_password_encrypted String?
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
@@ -276,6 +288,23 @@ model EmailConnection {
   @@unique([tenant_id, email_address])
   @@index([tenant_id])
   @@map("email_connections")
+}
+
+model MicrosoftAppRegistration {
+  id                      String    @id @default(uuid())
+  tenant_id               String    @unique
+  azure_tenant_id         String
+  client_id               String
+  client_secret_encrypted String
+  status                  String    @default("PENDING") // PENDING | VERIFIED | ERROR
+  last_error              String?
+  last_verified_at        DateTime?
+  created_at              DateTime  @default(now())
+  updated_at              DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@map("microsoft_app_registrations")
 }
 
 model MailboxFolderMapping {

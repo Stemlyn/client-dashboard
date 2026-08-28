@@ -41,6 +41,13 @@ const SETTINGS_NAV: SettingsNavGroup[] = [
         ],
     },
     {
+        label: 'Email Integrations',
+        roles: ['SUPER_ADMIN'], // matches the SUPER_ADMIN guard on /api/settings/microsoft-app-registration
+        items: [
+            { name: 'Microsoft 365 App Registration', href: '/settings/email/microsoft' },
+        ],
+    },
+    {
         label: 'AI & Automation',
         roles: ['SUPER_ADMIN'], // matches the actual API guard on /api/settings/ai-providers — ORG_ADMIN would 403
         items: [
