@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { encryptSecret } from '@/lib/crypto';
 import { testImapConnection } from '@/lib/imap-test';
+import { getGraphToken } from '@/lib/graph-client';
 import { getSessionUser } from '@/core/auth/session';
 
 // Never include these in any API response.
@@ -10,6 +11,7 @@ const SELECT_SAFE_FIELDS = {
     display_name: true,
     status: true,
     purpose: true,
+    auth_type: true,
     last_error: true,
     last_synced_at: true,
     imap_host: true,
@@ -17,7 +19,7 @@ const SELECT_SAFE_FIELDS = {
     created_at: true,
 } as const;
 
-const VALID_PURPOSES = new Set(['RECOVERY', 'SUPPORT', 'SALES', 'GENERAL']);
+const VALID_PURPOSES = new Set(['RECOVERY', 'SUPPORT', 'SALES', 'INFO', 'GENERAL']);
 
 /** Free-text purposes are allowed (the user can label a custom mailbox), but normalize the known ones. */
 function normalizePurpose(raw: unknown): string | null {
@@ -30,8 +32,9 @@ function normalizePurpose(raw: unknown): string | null {
 /**
  * GET /api/settings/email-connections
  *
- * Real, database-backed connections — no demo data. Currently only
- * IMAP/SMTP connections can exist (Google/Microsoft OAuth aren't wired up).
+ * Real, database-backed connections — no demo data. Two kinds can exist:
+ * IMAP_SMTP (plain login credentials) and MS_GRAPH_APP (a Microsoft 365
+ * shared mailbox, reached via the tenant's Microsoft App Registration).
  */
 export async function GET() {
     try {
@@ -56,9 +59,13 @@ export async function GET() {
 /**
  * POST /api/settings/email-connections
  *
- * Tests the connection first — refuses to save credentials that don't
- * actually work. Passwords are encrypted before they ever touch the
- * database; the raw values are never stored or returned.
+ * Two request shapes, discriminated by `auth_type`:
+ *  - IMAP_SMTP (default, omitting auth_type means this): tests the
+ *    connection first, refuses to save credentials that don't work.
+ *  - MS_GRAPH_APP: no per-mailbox credentials to test — instead confirms
+ *    the tenant has a Microsoft App Registration at all (acquiring a real
+ *    Graph token proves it), then saves just the mailbox address.
+ * Passwords/secrets are encrypted before they ever touch the database.
  */
 export async function POST(request: Request) {
     try {
@@ -69,10 +76,50 @@ export async function POST(request: Request) {
         const tenantId = sessionUser.tenant_id;
 
         const body = await request.json();
+        const { auth_type, email_address, display_name, purpose } = body;
+
+        if (!email_address) {
+            return Response.json({ error: 'email_address is required' }, { status: 400 });
+        }
+
+        const normalizedPurpose = normalizePurpose(purpose);
+
+        if (auth_type === 'MS_GRAPH_APP') {
+            try {
+                await getGraphToken(tenantId);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : 'Unable to acquire a Microsoft Graph token';
+                return Response.json(
+                    { error: `No working Microsoft App Registration for this tenant: ${message}` },
+                    { status: 422 }
+                );
+            }
+
+            const connection = await prisma.$transaction(async (tx) => {
+                if (normalizedPurpose) {
+                    await tx.emailConnection.updateMany({
+                        where: { tenant_id: tenantId, purpose: normalizedPurpose },
+                        data: { purpose: null },
+                    });
+                }
+                return tx.emailConnection.create({
+                    data: {
+                        tenant_id: tenantId,
+                        email_address,
+                        display_name: display_name || null,
+                        purpose: normalizedPurpose,
+                        auth_type: 'MS_GRAPH_APP',
+                        status: 'CONNECTED',
+                        last_synced_at: new Date(),
+                    },
+                    select: SELECT_SAFE_FIELDS,
+                });
+            });
+
+            return Response.json({ data: connection }, { status: 201 });
+        }
+
         const {
-            email_address,
-            display_name,
-            purpose,
             imap_host,
             imap_port,
             imap_encryption,
@@ -85,7 +132,7 @@ export async function POST(request: Request) {
             smtp_password,
         } = body;
 
-        if (!email_address || !imap_host || !imap_port || !imap_username || !imap_password) {
+        if (!imap_host || !imap_port || !imap_username || !imap_password) {
             return Response.json(
                 { error: 'email_address and IMAP host/port/username/password are required' },
                 { status: 400 }
@@ -106,8 +153,6 @@ export async function POST(request: Request) {
             );
         }
 
-        const normalizedPurpose = normalizePurpose(purpose);
-
         const connection = await prisma.$transaction(async (tx) => {
             // At most one connection holds a given purpose at a time —
             // claiming it here hands it over rather than creating ambiguity
@@ -124,6 +169,7 @@ export async function POST(request: Request) {
                     email_address,
                     display_name: display_name || null,
                     purpose: normalizedPurpose,
+                    auth_type: 'IMAP_SMTP',
                     status: 'CONNECTED',
                     last_synced_at: new Date(),
                     imap_host,
