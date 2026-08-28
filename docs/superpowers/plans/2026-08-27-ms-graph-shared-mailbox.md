@@ -1015,7 +1015,10 @@ test('graphMessageToIngestParams: an HTML message maps to content_html, and cont
     const result = graphMessageToIngestParams(message, 'info@aitsun.in');
 
     assert.equal(result.content_html, '<p>Where is my <b>invoice</b>?</p>');
-    assert.equal(result.content, 'Where is my invoice?');
+    // stripHtml (lib/html.ts) replaces each tag with a space before
+    // collapsing whitespace, so "</b>?" becomes " ?" — verified against
+    // the real implementation, not guessed.
+    assert.equal(result.content, 'Where is my invoice ?');
     assert.equal(result.from_name, null);
 });
 
@@ -1048,8 +1051,12 @@ Expected: FAIL — module doesn't exist yet.
 import { prisma } from './db.ts';
 import { getGraphToken } from './graph-client.ts';
 import { stripHtml } from './html.ts';
+// Type-only: erased at compile time, so this doesn't pull in
+// ingest-email.ts's @/ path-aliased imports (@/lib/automation,
+// @/lib/notify, etc.) when this file's pure functions are loaded under
+// plain `node --test` — same discipline lib/graph-client.ts (Task 3)
+// already established for alias-free static imports only.
 import type { IngestEmailParams } from './ingest-email.ts';
-import { ingestInboundEmail } from './ingest-email.ts';
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 const MESSAGE_SELECT = 'internetMessageId,conversationId,subject,from,body,receivedDateTime';
@@ -1136,6 +1143,11 @@ export async function pollGraphConnection(connectionId: string): Promise<{ conne
             for (const raw of body.value ?? []) {
                 if ('@removed' in raw) continue; // a deleted message — nothing to ingest
                 const params = graphMessageToIngestParams(raw as GraphMessage, connection.email_address);
+                // Lazy-loaded (not a top-level import) for the same
+                // reason IngestEmailParams above is type-only — this
+                // call only ever happens at runtime inside a real poll,
+                // never while a unit test is loading this module.
+                const { ingestInboundEmail } = await import('./ingest-email.ts');
                 await ingestInboundEmail(connection.tenant_id, params);
                 fetched += 1;
             }
