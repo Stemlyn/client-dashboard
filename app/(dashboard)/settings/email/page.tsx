@@ -27,11 +27,12 @@ const STATUS_META: Record<RealConnection['status'], { icon: React.ElementType; l
     PENDING: { icon: Clock, label: 'Pending', color: 'text-amber-500' },
 };
 
-const KNOWN_PURPOSES = ['GENERAL', 'RECOVERY', 'SUPPORT', 'SALES'] as const;
+const KNOWN_PURPOSES = ['GENERAL', 'RECOVERY', 'SUPPORT', 'INFO', 'SALES'] as const;
 const PURPOSE_LABEL: Record<string, string> = {
     GENERAL: 'General',
     RECOVERY: 'Recovery & Security',
     SUPPORT: 'Support',
+    INFO: 'Info',
     SALES: 'Sales',
 };
 
