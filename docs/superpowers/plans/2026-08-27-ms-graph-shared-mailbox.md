@@ -15,8 +15,8 @@
 ## File-by-file scope summary
 
 **New:** `lib/graph-client.ts`, `lib/graph-mail-poll.ts`, `lib/graph-mail-send.ts`, `app/api/settings/microsoft-app-registration/route.ts`, `app/api/settings/microsoft-app-registration/test/route.ts`, `app/(dashboard)/settings/email/microsoft/page.tsx`.
-**Modified:** `prisma/schema.prisma`, `lib/smtp-send.ts`, `instrumentation.ts`, `app/api/settings/email-connections/route.ts`, `app/api/settings/email-connections/[id]/sync/route.ts`, `app/(dashboard)/settings/email/new/page.tsx`, `app/(dashboard)/settings/email/page.tsx`, `app/(dashboard)/settings/email/[id]/edit/page.tsx`, `app/(dashboard)/settings/layout.tsx`, `lib/tickets/ticket-code.ts`, `types/work-item.ts`, `package.json`.
-**Never touched:** `lib/ingest-email.ts`, `lib/ingest-whatsapp.ts`, `lib/ai/**`, `lib/imap-poll.ts` (untouched — new poll path is additive), anything WhatsApp-related.
+**Modified:** `prisma/schema.prisma`, `lib/imap-poll.ts` (Task 1 only — non-null assertions to compile against the now-nullable IMAP columns, no behavior change), `lib/smtp-send.ts`, `instrumentation.ts`, `app/api/settings/email-connections/route.ts`, `app/api/settings/email-connections/[id]/route.ts` (Task 1 only, same reason), `app/api/settings/email-connections/[id]/test/route.ts` (Task 1 only, same reason), `app/api/settings/email-connections/[id]/folders/discover/route.ts` (Task 1 only, same reason), `app/api/settings/email-connections/[id]/sync/route.ts`, `app/(dashboard)/settings/email/new/page.tsx`, `app/(dashboard)/settings/email/page.tsx`, `app/(dashboard)/settings/email/[id]/edit/page.tsx`, `app/(dashboard)/settings/layout.tsx`, `lib/tickets/ticket-code.ts`, `types/work-item.ts`, `package.json`.
+**Never touched:** `lib/ingest-email.ts`, `lib/ingest-whatsapp.ts`, `lib/ai/**`, anything WhatsApp-related. `lib/imap-poll.ts`'s own polling *logic* is untouched — the new Graph poll path (Task 6) is fully additive; only Task 1's type-level non-null assertions land in this file.
 
 ---
 
@@ -158,25 +158,119 @@ Run: `cd "/Users/rohanraj/AITSUN/centralized system /.worktrees/ms-graph-shared-
 
 This is additive-and-relaxing only (one new table, one new FK, 2 new columns on `email_connections`, 10 existing columns relaxed from `NOT NULL` to nullable) — SQLite handles all of these as direct `ALTER TABLE`/`CREATE TABLE` without a table rebuild. Every existing `email_connections` row already has non-null values in the relaxed columns, so no data migration/backfill is needed. Expect a `CREATE TABLE "microsoft_app_registrations"`, `ALTER TABLE "email_connections" ADD COLUMN "auth_type"` (with the default so existing rows populate as `'IMAP_SMTP'`), `ALTER TABLE "email_connections" ADD COLUMN "graph_delta_link"`, and SQLite's usual column-relax pattern for the 10 nullable changes (Prisma's SQLite migrator either does direct `ALTER COLUMN`-equivalent statements or a table-rebuild-and-copy depending on Prisma version — either is fine, just confirm the generated SQL doesn't drop any data by reading the generated file before applying).
 
-- [ ] **Step 5: Apply and verify**
+- [ ] **Step 5: Apply the migration**
 
 Run: `npx prisma migrate dev`
 
 Run: `npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code`
 Expected: `No difference detected`, exit code 0.
 
-Run: `npx tsc --noEmit`
-Expected: clean (new Prisma Client types regenerate as part of `migrate dev`).
+- [ ] **Step 6: Fix the existing IMAP-consumer files that assumed these fields were always non-null**
 
-- [ ] **Step 6: Full test suite sanity check**
+Relaxing the 10 IMAP/SMTP columns to nullable breaks `tsc --noEmit` in exactly 4 files that read them as guaranteed-non-null today. Three of those four are fixed right here, in this task, because nothing else in this plan touches them (`lib/imap-poll.ts`, `app/api/settings/email-connections/[id]/route.ts`, `app/api/settings/email-connections/[id]/test/route.ts`, `app/api/settings/email-connections/[id]/folders/discover/route.ts`). The **fourth**, `lib/smtp-send.ts`, is deliberately left broken here — Task 9 rewrites that exact function to dispatch by `auth_type`, so fixing it now would just be redone.
+
+All four files' current reads happen on code paths reachable only for `IMAP_SMTP` connections (IMAP polling, IMAP connection testing, IMAP folder discovery, and — for the PATCH route — editing an existing connection's own IMAP detail fields). For `IMAP_SMTP` rows, the columns are guaranteed non-null by the `POST`/`PATCH` validation in `app/api/settings/email-connections/route.ts` (unchanged by this plan). A non-null assertion (`!`) documents that existing guarantee at the type level; it changes no runtime behavior.
+
+**`lib/imap-poll.ts`** — find:
+```ts
+        const client = new ImapFlow({
+            host: connection.imap_host,
+            port: connection.imap_port,
+            secure: connection.imap_encryption !== 'NONE',
+            auth: {
+                user: connection.imap_username,
+                pass: decryptSecret(connection.imap_password_encrypted),
+            },
+            logger: false,
+        });
+```
+Replace with:
+```ts
+        const client = new ImapFlow({
+            host: connection.imap_host!,
+            port: connection.imap_port!,
+            secure: connection.imap_encryption !== 'NONE',
+            auth: {
+                user: connection.imap_username!,
+                pass: decryptSecret(connection.imap_password_encrypted!),
+            },
+            logger: false,
+        });
+```
+
+**`app/api/settings/email-connections/[id]/test/route.ts`** — find:
+```ts
+        const result = await testImapConnection({
+            host: connection.imap_host,
+            port: connection.imap_port,
+            username: connection.imap_username,
+            password: decryptSecret(connection.imap_password_encrypted),
+        });
+```
+Replace with:
+```ts
+        const result = await testImapConnection({
+            host: connection.imap_host!,
+            port: connection.imap_port!,
+            username: connection.imap_username!,
+            password: decryptSecret(connection.imap_password_encrypted!),
+        });
+```
+
+**`app/api/settings/email-connections/[id]/folders/discover/route.ts`** — find:
+```ts
+        const client = new ImapFlow({
+            host: connection.imap_host,
+            port: connection.imap_port,
+            secure: connection.imap_encryption !== 'NONE',
+            auth: {
+                user: connection.imap_username,
+                pass: decryptSecret(connection.imap_password_encrypted),
+            },
+            logger: false,
+        });
+```
+Replace with:
+```ts
+        const client = new ImapFlow({
+            host: connection.imap_host!,
+            port: connection.imap_port!,
+            secure: connection.imap_encryption !== 'NONE',
+            auth: {
+                user: connection.imap_username!,
+                pass: decryptSecret(connection.imap_password_encrypted!),
+            },
+            logger: false,
+        });
+```
+
+**`app/api/settings/email-connections/[id]/route.ts`** — find (inside the `PATCH` handler's `editingDetails` branch):
+```ts
+            const nextImapPassword: string = body.imap_password
+                ? body.imap_password
+                : decryptSecret(existing.imap_password_encrypted);
+```
+Replace with:
+```ts
+            const nextImapPassword: string = body.imap_password
+                ? body.imap_password
+                : decryptSecret(existing.imap_password_encrypted!);
+```
+
+- [ ] **Step 7: Verify**
+
+Run: `npx tsc --noEmit`
+Expected: exactly 2 remaining errors, both in `lib/smtp-send.ts` (`TS2769` on the `nodemailer.createTransport` call and `TS2345` on `decryptSecret(connection.smtp_password_encrypted)`) — this is the one deliberately-deferred file, fixed by Task 9. If any error appears anywhere else, stop and fix it here rather than deferring further; the only sanctioned gap between now and Task 9 is these exact 2 lines in `smtp-send.ts`.
+
+- [ ] **Step 8: Full test suite sanity check**
 
 Run: `find . -name "*.test.ts" -not -path "*/node_modules/*" | xargs node --test 2>&1 | tail -15`
-Expected: 146 passing, 0 failing (unchanged — this task adds no test-relevant logic).
+Expected: 146 passing, 0 failing (unchanged — this task adds no test-relevant logic; the 2 known tsc errors above don't stop `node --test` from running the files that do compile).
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
-git add prisma/schema.prisma prisma/migrations
+git add prisma/schema.prisma prisma/migrations lib/imap-poll.ts "app/api/settings/email-connections/[id]/route.ts" "app/api/settings/email-connections/[id]/test/route.ts" "app/api/settings/email-connections/[id]/folders/discover/route.ts"
 git commit -m "feat(email): add MicrosoftAppRegistration model and EmailConnection auth_type for Graph-based shared mailboxes"
 ```
 
