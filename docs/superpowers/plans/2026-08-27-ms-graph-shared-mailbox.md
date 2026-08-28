@@ -169,9 +169,29 @@ Expected: `No difference detected`, exit code 0.
 
 Relaxing the 10 IMAP/SMTP columns to nullable breaks `tsc --noEmit` in exactly 4 files that read them as guaranteed-non-null today. Three of those four are fixed right here, in this task, because nothing else in this plan touches them (`lib/imap-poll.ts`, `app/api/settings/email-connections/[id]/route.ts`, `app/api/settings/email-connections/[id]/test/route.ts`, `app/api/settings/email-connections/[id]/folders/discover/route.ts`). The **fourth**, `lib/smtp-send.ts`, is deliberately left broken here — Task 9 rewrites that exact function to dispatch by `auth_type`, so fixing it now would just be redone.
 
-All four files' current reads happen on code paths reachable only for `IMAP_SMTP` connections (IMAP polling, IMAP connection testing, IMAP folder discovery, and — for the PATCH route — editing an existing connection's own IMAP detail fields). For `IMAP_SMTP` rows, the columns are guaranteed non-null by the `POST`/`PATCH` validation in `app/api/settings/email-connections/route.ts` (unchanged by this plan). A non-null assertion (`!`) documents that existing guarantee at the type level; it changes no runtime behavior.
+All four files' current reads happen on code paths *intended* only for `IMAP_SMTP` connections (IMAP polling, IMAP connection testing, IMAP folder discovery, and — for the PATCH route — editing an existing connection's own IMAP detail fields). For `IMAP_SMTP` rows, the columns are guaranteed non-null by the `POST`/`PATCH` validation in `app/api/settings/email-connections/route.ts` (unchanged by this plan). A non-null assertion (`!`) documents that guarantee at the type level — **but only where an explicit `auth_type === 'IMAP_SMTP'` check actually enforces it first**. None of these 4 sites had any `auth_type` awareness before this plan (the column didn't exist), so each one below pairs the assertion with a real runtime guard, not just a type-level promise — without it, once Task 10 makes it possible for a `MS_GRAPH_APP` connection to exist and be `CONNECTED`, these functions would be reachable with genuinely-null fields and crash instead of failing cleanly.
 
 **`lib/imap-poll.ts`** — find:
+```ts
+export async function pollAllConnections(tenantId?: string): Promise<PollResult[]> {
+    const connections = await prisma.emailConnection.findMany({
+        where: { status: 'CONNECTED', ...(tenantId ? { tenant_id: tenantId } : {}) },
+    });
+```
+Replace with:
+```ts
+export async function pollAllConnections(tenantId?: string): Promise<PollResult[]> {
+    const connections = await prisma.emailConnection.findMany({
+        // auth_type filter added because MS_GRAPH_APP connections (see
+        // lib/graph-mail-poll.ts) are polled by an entirely separate code
+        // path — without this filter, a Graph connection would reach
+        // pollConnection() below and crash on the now-nullable IMAP
+        // fields it never populates.
+        where: { status: 'CONNECTED', auth_type: 'IMAP_SMTP', ...(tenantId ? { tenant_id: tenantId } : {}) },
+    });
+```
+
+Then find (inside `pollConnection`, the per-connection fetch):
 ```ts
         const client = new ImapFlow({
             host: connection.imap_host,
@@ -197,9 +217,14 @@ Replace with:
             logger: false,
         });
 ```
+(`pollAllConnections`'s new `auth_type` filter is what makes these assertions safe when reached through the periodic sweep or `pollAllConnections`-driven paths. `pollConnection(id)` itself is also called directly — by the manual "Sync Now" route, Task 7 — with an arbitrary id; Task 7's own change makes that call site branch on `auth_type` before ever calling this function, so it's covered too. `pollConnection` doesn't need its own redundant `auth_type` check beyond the assertions here, since both of its current callers now guarantee it.)
 
 **`app/api/settings/email-connections/[id]/test/route.ts`** — find:
 ```ts
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
+        if ('error' in ownership) return ownership.error;
+        const { connection } = ownership;
+
         const result = await testImapConnection({
             host: connection.imap_host,
             port: connection.imap_port,
@@ -209,6 +234,14 @@ Replace with:
 ```
 Replace with:
 ```ts
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
+        if ('error' in ownership) return ownership.error;
+        const { connection } = ownership;
+
+        if (connection.auth_type !== 'IMAP_SMTP') {
+            return Response.json({ error: 'This connection is not an IMAP/SMTP connection' }, { status: 400 });
+        }
+
         const result = await testImapConnection({
             host: connection.imap_host!,
             port: connection.imap_port!,
@@ -219,6 +252,10 @@ Replace with:
 
 **`app/api/settings/email-connections/[id]/folders/discover/route.ts`** — find:
 ```ts
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
+        if ('error' in ownership) return ownership.error;
+        const { connection } = ownership;
+
         const client = new ImapFlow({
             host: connection.imap_host,
             port: connection.imap_port,
@@ -232,6 +269,14 @@ Replace with:
 ```
 Replace with:
 ```ts
+        const ownership = await requireOwnedConnection(id, sessionUser.tenant_id);
+        if ('error' in ownership) return ownership.error;
+        const { connection } = ownership;
+
+        if (connection.auth_type !== 'IMAP_SMTP') {
+            return Response.json({ error: 'This connection is not an IMAP/SMTP connection — folder discovery is IMAP-only' }, { status: 400 });
+        }
+
         const client = new ImapFlow({
             host: connection.imap_host!,
             port: connection.imap_port!,
@@ -244,7 +289,23 @@ Replace with:
         });
 ```
 
-**`app/api/settings/email-connections/[id]/route.ts`** — find (inside the `PATCH` handler's `editingDetails` branch):
+**`app/api/settings/email-connections/[id]/route.ts`** — find (the start of the `PATCH` handler's `editingDetails` branch):
+```ts
+        const editingDetails = Object.keys(body).some((key) => CONNECTION_DETAIL_FIELDS.has(key));
+        if (editingDetails) {
+            if ('email_address' in body) {
+```
+Replace with:
+```ts
+        const editingDetails = Object.keys(body).some((key) => CONNECTION_DETAIL_FIELDS.has(key));
+        if (editingDetails) {
+            if (existing.auth_type !== 'IMAP_SMTP') {
+                return Response.json({ error: 'IMAP/SMTP detail fields cannot be edited on a Microsoft Graph connection' }, { status: 400 });
+            }
+            if ('email_address' in body) {
+```
+
+Then find:
 ```ts
             const nextImapPassword: string = body.imap_password
                 ? body.imap_password
