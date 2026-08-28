@@ -48,6 +48,14 @@ interface GraphConnectionForSync {
     graph_delta_link: string | null;
 }
 
+// Guards against two overlapping polls of the same connection — the 30s
+// background poller (instrumentation.ts, via pollAllGraphConnections) and
+// the manual "Sync Now" button can both call pollGraphConnection() for the
+// same id with no other coordination. Mirrors lib/imap-poll.ts's identical
+// guard; kept as its own file-local Set rather than sharing that one, since
+// these are two separate polling worlds by connection id.
+const connectionsCurrentlyPolling = new Set<string>();
+
 /**
  * Syncs one Graph-based shared mailbox, ingesting every new message
  * through the exact same ingestInboundEmail() every other channel uses —
@@ -56,12 +64,17 @@ interface GraphConnectionForSync {
  * only marks this one connection ERROR, never throws out to the caller.
  */
 export async function pollGraphConnection(connectionId: string): Promise<{ connectionId: string; fetched: number; error?: string }> {
-    const connection = await prisma.emailConnection.findUnique({ where: { id: connectionId } });
-    if (!connection || connection.status !== 'CONNECTED' || connection.auth_type !== 'MS_GRAPH_APP') {
-        return { connectionId, fetched: 0 };
+    if (connectionsCurrentlyPolling.has(connectionId)) {
+        return { connectionId, fetched: 0, error: 'Already syncing — skipped overlapping poll' };
     }
+    connectionsCurrentlyPolling.add(connectionId);
 
     try {
+        const connection = await prisma.emailConnection.findUnique({ where: { id: connectionId } });
+        if (!connection || connection.status !== 'CONNECTED' || connection.auth_type !== 'MS_GRAPH_APP') {
+            return { connectionId, fetched: 0 };
+        }
+
         // Loaded dynamically (not as a top-level import) so that
         // lib/graph-mail-poll.test.ts — which exercises only the pure
         // graphMessageToIngestParams() above — never pulls in
@@ -113,6 +126,8 @@ export async function pollGraphConnection(connectionId: string): Promise<{ conne
         const message = error instanceof Error ? error.message : 'Unknown Graph poll error';
         await prisma.emailConnection.update({ where: { id: connectionId }, data: { last_error: message } }).catch(() => {});
         return { connectionId, fetched: 0, error: message };
+    } finally {
+        connectionsCurrentlyPolling.delete(connectionId);
     }
 }
 

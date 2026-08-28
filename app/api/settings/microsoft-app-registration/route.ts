@@ -76,9 +76,21 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { azure_tenant_id, client_id, client_secret } = body;
 
-        if (!azure_tenant_id || !client_id || !client_secret) {
+        if (!azure_tenant_id || !client_id) {
             return Response.json(
-                { error: 'azure_tenant_id, client_id, and client_secret are all required' },
+                { error: 'azure_tenant_id and client_id are required' },
+                { status: 400 }
+            );
+        }
+
+        const existing = await prisma.microsoftAppRegistration.findUnique({
+            where: { tenant_id: tenantId },
+            select: { id: true },
+        });
+
+        if (!existing && !client_secret) {
+            return Response.json(
+                { error: 'client_secret is required' },
                 { status: 400 }
             );
         }
@@ -88,9 +100,9 @@ export async function POST(request: Request) {
             update: {
                 azure_tenant_id,
                 client_id,
-                client_secret_encrypted: encryptSecret(client_secret),
                 status: 'PENDING',
                 last_error: null,
+                ...(client_secret ? { client_secret_encrypted: encryptSecret(client_secret) } : {}),
             },
             create: {
                 tenant_id: tenantId,
