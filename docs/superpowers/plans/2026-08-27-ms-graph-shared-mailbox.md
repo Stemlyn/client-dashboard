@@ -901,18 +901,56 @@ export default function MicrosoftAppRegistrationSettingsPage() {
 }
 ```
 
-- [ ] **Step 2: Nav entry**
+- [ ] **Step 2: Nav entry — its own SUPER_ADMIN-only group, not folded into Organization & Channels**
 
-In `app/(dashboard)/settings/layout.tsx`, find:
+The backing API (Task 4) is deliberately `SUPER_ADMIN`-only — a tenant-wide mail-access credential, a different security class than a single mailbox's IMAP login (which `Email Connections`, `Organization & Channels`'s existing `roles: ['ORG_ADMIN', 'SUPER_ADMIN']`, correctly allows an ORG_ADMIN to manage). Putting this item in that group would show an ORG_ADMIN a clickable link that 403s on every request — exactly the failure mode the codebase already fixed once for the AI Provider page, which is why `'AI & Automation'` is its own `roles: ['SUPER_ADMIN']` group with a comment naming the API it matches. This item gets the same treatment: its own group, not a broader one it doesn't actually qualify for.
+
+In `app/(dashboard)/settings/layout.tsx`, find the `'Organization & Channels'` group's closing and the start of `'AI & Automation'`:
 ```ts
+    {
+        label: 'Organization & Channels',
+        roles: ['ORG_ADMIN', 'SUPER_ADMIN'],
+        items: [
+            { name: 'General Info & Branding' },
             { name: 'Email Connections', href: '/settings/email' },
             { name: 'Email Sync', href: '/settings/email/sync' },
+            { name: 'WhatsApp Numbers', href: '/settings/whatsapp' },
+            { name: 'Forms' },
+            { name: 'Ads' },
+            { name: 'Mailbox Mapping', href: '/settings/email/mailboxes' },
+            { name: 'Departments', href: '/settings/team/departments' },
+        ],
+    },
+    {
+        label: 'AI & Automation',
+        roles: ['SUPER_ADMIN'], // matches the actual API guard on /api/settings/ai-providers — ORG_ADMIN would 403
 ```
 Replace with:
 ```ts
+    {
+        label: 'Organization & Channels',
+        roles: ['ORG_ADMIN', 'SUPER_ADMIN'],
+        items: [
+            { name: 'General Info & Branding' },
             { name: 'Email Connections', href: '/settings/email' },
-            { name: 'Microsoft 365 App Registration', href: '/settings/email/microsoft' },
             { name: 'Email Sync', href: '/settings/email/sync' },
+            { name: 'WhatsApp Numbers', href: '/settings/whatsapp' },
+            { name: 'Forms' },
+            { name: 'Ads' },
+            { name: 'Mailbox Mapping', href: '/settings/email/mailboxes' },
+            { name: 'Departments', href: '/settings/team/departments' },
+        ],
+    },
+    {
+        label: 'Email Integrations',
+        roles: ['SUPER_ADMIN'], // matches the SUPER_ADMIN guard on /api/settings/microsoft-app-registration
+        items: [
+            { name: 'Microsoft 365 App Registration', href: '/settings/email/microsoft' },
+        ],
+    },
+    {
+        label: 'AI & Automation',
+        roles: ['SUPER_ADMIN'], // matches the actual API guard on /api/settings/ai-providers — ORG_ADMIN would 403
 ```
 
 - [ ] **Step 3: Typecheck**
