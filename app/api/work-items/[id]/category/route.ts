@@ -6,7 +6,7 @@ import { getSessionUser } from '@/core/auth/session';
 /**
  * POST /api/work-items/:id/category
  *
- * Manually assigns a ticket's category (Sales/Lead/Support/Complaint) —
+ * Manually assigns a ticket's category (Sales/Lead/Support/Complaint/Info) —
  * nothing is auto-guessed. Setting it changes what the ticket's display
  * code computes to (see lib/tickets/ticket-code.ts); the previous code is
  * preserved as a "recategorized" activity entry rather than a second
@@ -28,7 +28,7 @@ export async function POST(
         const { category } = body;
 
         if (!isTicketCategory(category)) {
-            return Response.json({ error: 'category must be SALES, LEAD, SUPPORT, or COMPLAINT' }, { status: 400 });
+            return Response.json({ error: 'category must be SALES, LEAD, SUPPORT, COMPLAINT, or INFO' }, { status: 400 });
         }
 
         const event = await prisma.emailEvent.findUnique({

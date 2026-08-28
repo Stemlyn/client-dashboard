@@ -9,6 +9,7 @@ const CATEGORY_LABEL: Record<TicketCategory, string> = {
     LEAD: 'Lead',
     SUPPORT: 'Support',
     COMPLAINT: 'Complaint',
+    INFO: 'Info',
 };
 
 /**

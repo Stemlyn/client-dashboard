@@ -164,7 +164,7 @@ model EmailEvent {
   // Null until an agent manually assigns it — no automatic guessing. Once
   // set, the ticket's display code becomes category-coded (STM-SUPP-xxxx
   // instead of TKT-####) — see lib/tickets/ticket-code.ts. SALES | LEAD |
-  // SUPPORT | COMPLAINT.
+  // SUPPORT | COMPLAINT | INFO.
   category             String?
   // A manual SLA override takes over from the deadline-based calculation
   // entirely once set: the automatic RUNNING/MET/BREACHED computation is
