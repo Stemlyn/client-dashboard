@@ -26,11 +26,15 @@ export async function POST(
         if ('error' in ownership) return ownership.error;
         const { connection } = ownership;
 
+        if (connection.auth_type !== 'IMAP_SMTP') {
+            return Response.json({ error: 'This connection is not an IMAP/SMTP connection' }, { status: 400 });
+        }
+
         const result = await testImapConnection({
-            host: connection.imap_host,
-            port: connection.imap_port,
-            username: connection.imap_username,
-            password: decryptSecret(connection.imap_password_encrypted),
+            host: connection.imap_host!,
+            port: connection.imap_port!,
+            username: connection.imap_username!,
+            password: decryptSecret(connection.imap_password_encrypted!),
         });
 
         const updated = await prisma.emailConnection.update({
