@@ -51,7 +51,7 @@ One self-contained page file, `app/(dashboard)/support/page.tsx`, following this
 
 ## 7. Error handling
 
-`useWorkItems()` already has its own loading/error handling (shared with Inbox/My Work) — this page inherits that, no new error-handling logic needed. Client-side filtering/grouping on an already-successful fetch cannot itself fail (pure array operations on data that's already typed).
+`useWorkItems()` exposes `isError` (standard React Query state) — the page must check it explicitly and show a real error message, not just fall through to the empty state. Falling through would be actively misleading: an empty array on fetch failure looks identical to "this tenant genuinely has zero Support tickets," which is a false and confusing signal, not a graceful degradation. Client-side filtering/grouping on an already-successful fetch cannot itself fail (pure array operations on data that's already typed) — only the fetch itself needs this handling.
 
 ## 8. Testing
 
