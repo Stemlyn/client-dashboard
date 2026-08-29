@@ -436,6 +436,9 @@ model KnowledgeItem {
   content          String
   category         String
   source           String?
+  source_url       String?
+  pdf_storage_key  String?
+  pdf_filename     String?
   status           String    @default("DRAFT") // DRAFT | APPROVED | ARCHIVED
   version          Int       @default(1)
   last_reviewed_at DateTime?
