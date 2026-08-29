@@ -120,6 +120,16 @@ function mockGenerateReply(userPrompt: string): string {
     });
 }
 
+function mockSummarizeKnowledge(userPrompt: string): string {
+    const match = userPrompt.match(/"""\n([\s\S]*?)\n"""/);
+    const rawText = (match ? match[1] : '').trim();
+    if (rawText.length === 0) {
+        return JSON.stringify({ summary: '' });
+    }
+    const condensed = rawText.length > 300 ? `${rawText.slice(0, 300)}…` : rawText;
+    return JSON.stringify({ summary: condensed });
+}
+
 /**
  * Deterministic, no network call — same input always produces the same
  * output, for every capability. Used for local development and as a
@@ -149,6 +159,8 @@ export class MockProvider implements AIProvider {
                 return mockAssessRisk(request.userPrompt);
             case 'reply_generation':
                 return mockGenerateReply(request.userPrompt);
+            case 'knowledge_summarization':
+                return mockSummarizeKnowledge(request.userPrompt);
         }
     }
 

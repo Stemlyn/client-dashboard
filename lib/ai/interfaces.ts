@@ -35,7 +35,7 @@ export interface ClassificationResult {
     };
 }
 
-export type AICapability = 'classification' | 'risk_assessment' | 'reply_generation';
+export type AICapability = 'classification' | 'risk_assessment' | 'reply_generation' | 'knowledge_summarization';
 
 export interface ModelExecutionRequest {
     capability: AICapability;

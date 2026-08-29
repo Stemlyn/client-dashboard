@@ -9,6 +9,7 @@ import { NoOpProvider } from './providers/noop.ts';
 import { classify } from './capabilities/classification.ts';
 import { assessRisk, type RiskAssessmentInput, type Classification } from './capabilities/risk-assessment.ts';
 import { generateReply, type ReplyGenerationInput, type GenerationResult } from './capabilities/reply-generation.ts';
+import { summarizeKnowledge, type SummarizationInput, type SummarizationResult } from './capabilities/knowledge-summarization.ts';
 
 const CLASSIFY_TIMEOUT_MS = 15_000;
 
@@ -183,4 +184,30 @@ export async function classifyWithFallback(
 ): Promise<ClassificationResult> {
     const provider = await getActiveProvider(tenantId);
     return classifyWithProvider(provider, payload);
+}
+
+/**
+ * Same timeout/fallback shape as generateReplyWithProvider: `null` on
+ * any failure (provider down, timeout, malformed output). Callers
+ * (the Knowledge Base extract-pdf/extract-url routes) treat `null` as
+ * "fall back to the raw extracted text" — summarization is a
+ * convenience, never a hard requirement for saving a knowledge item.
+ */
+export async function summarizeKnowledgeWithProvider(
+    provider: AIProvider,
+    input: SummarizationInput,
+    timeoutMs: number = CLASSIFY_TIMEOUT_MS
+): Promise<SummarizationResult | null> {
+    try {
+        return await withTimeout(summarizeKnowledge(provider, input), timeoutMs);
+    } catch (error) {
+        console.error(`AI provider "${provider.name}" failed during knowledge summarization:`, error);
+        return null;
+    }
+}
+
+/** DB-fetching wrapper — same untested-by-design shape as the others. */
+export async function summarizeKnowledgeWithFallback(tenantId: string, input: SummarizationInput): Promise<SummarizationResult | null> {
+    const provider = await getActiveProvider(tenantId);
+    return summarizeKnowledgeWithProvider(provider, input);
 }
