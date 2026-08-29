@@ -47,7 +47,7 @@ export async function POST(request: Request) {
         }
 
         const body = await request.json();
-        const { title, content, category, source } = body;
+        const { title, content, category, source, source_url } = body;
 
         if (!title || !content || !category) {
             return Response.json({ error: 'title, content, and category are required' }, { status: 400 });
@@ -60,6 +60,7 @@ export async function POST(request: Request) {
                 content,
                 category,
                 source: source || null,
+                source_url: source_url || null,
                 status: 'DRAFT',
             },
         });

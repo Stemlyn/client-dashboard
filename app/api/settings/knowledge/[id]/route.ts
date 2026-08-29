@@ -30,7 +30,7 @@ export async function PATCH(
         }
 
         const body = await request.json();
-        const { title, content, category, source, status } = body;
+        const { title, content, category, source, source_url, status } = body;
 
         if (status !== undefined && !VALID_STATUSES.has(status)) {
             return Response.json({ error: 'status must be DRAFT, APPROVED, or ARCHIVED' }, { status: 400 });
@@ -43,6 +43,7 @@ export async function PATCH(
                 ...(content !== undefined ? { content } : {}),
                 ...(category !== undefined ? { category } : {}),
                 ...(source !== undefined ? { source } : {}),
+                ...(source_url !== undefined ? { source_url } : {}),
                 ...(status !== undefined ? {
                     status,
                     version: { increment: 1 },
