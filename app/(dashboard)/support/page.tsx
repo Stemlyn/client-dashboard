@@ -176,8 +176,20 @@ export default function SupportPage() {
                 <div className="flex flex-col items-center justify-center gap-3 py-24 border border-dashed border-zinc-800/50 rounded-2xl text-zinc-600">
                     <LifeBuoy size={28} />
                     <span className="text-sm">
-                        {allGroups.length === 0 ? 'No Support tickets yet.' : 'No matching Support tickets.'}
+                        {allGroups.length === 0
+                            ? 'No Support tickets yet.'
+                            : search.trim()
+                                ? 'No matching Support tickets.'
+                                : 'No open Support tickets.'}
                     </span>
+                    {allGroups.length > 0 && !search.trim() && statusFilter === 'open' && (
+                        <button
+                            onClick={() => setStatusFilter('all')}
+                            className="text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors duration-150"
+                        >
+                            Switch to All to see resolved cases
+                        </button>
+                    )}
                 </div>
             ) : (
                 <div className="flex flex-col gap-3">
