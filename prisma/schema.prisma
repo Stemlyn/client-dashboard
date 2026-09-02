@@ -25,6 +25,7 @@ model Tenant {
   work_item_activities WorkItemActivity[]
   ai_provider_configs AiProviderConfig[]
   knowledge_items     KnowledgeItem[]
+  prospects           Prospect[]
   microsoft_app_registration MicrosoftAppRegistration?
 
   @@map("tenants")
@@ -174,12 +175,17 @@ model EmailEvent {
   sla_override_reason  String?
   sla_override_by      String?
   sla_override_at      DateTime?
+  // Set once, when this EmailEvent is first created — see lib/prospect-identity.ts.
+  // Null for events created before this field existed; never backfilled.
+  prospect_id          String?
 
   tenant        Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
   department    Department? @relation(fields: [department_id], references: [id], onDelete: SetNull)
   assigned_user User?       @relation("AssignedUser", fields: [assigned_user_id], references: [id], onDelete: SetNull)
+  prospect      Prospect?   @relation(fields: [prospect_id], references: [id], onDelete: SetNull)
   messages      EmailMessage[]
   activities    WorkItemActivity[]
+  prospect_conversation ProspectConversation?
   // Attachments on the *original* inbound email — that message lives as
   // content/content_html above, not as an EmailMessage row, so it needs
   // its own attachment relation (see EmailAttachment.email_event_id).
@@ -450,6 +456,46 @@ model KnowledgeItem {
 
   @@index([tenant_id, status])
   @@map("knowledge_items")
+}
+
+// One durable record per real person, matched by email and/or phone,
+// independently per channel — see lib/prospect-identity.ts. An
+// email-only and a phone-only record for the same real human are NOT
+// automatically linked (see design spec §8) — accepted limitation.
+model Prospect {
+  id         String   @id @default(uuid())
+  tenant_id  String
+  email      String?
+  phone      String?
+  name       String?
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  tenant        Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  conversations ProspectConversation[]
+  email_events  EmailEvent[]
+
+  @@index([tenant_id, email])
+  @@index([tenant_id, phone])
+  @@map("prospects")
+}
+
+// One AI-written summary per completed conversation (see the new
+// POST /api/work-items/:id/resolve route). email_event_id is unique —
+// a conversation is summarized once, ever.
+model ProspectConversation {
+  id             String   @id @default(uuid())
+  prospect_id    String
+  email_event_id String   @unique
+  channel        String   // 'EMAIL' | 'WHATSAPP' — copied from the EmailEvent at summarization time
+  summary        String
+  created_at     DateTime @default(now())
+
+  prospect    Prospect   @relation(fields: [prospect_id], references: [id], onDelete: Cascade)
+  email_event EmailEvent @relation(fields: [email_event_id], references: [id], onDelete: Cascade)
+
+  @@index([prospect_id])
+  @@map("prospect_conversations")
 }
 
 // Real, triggered notifications — created server-side when something
